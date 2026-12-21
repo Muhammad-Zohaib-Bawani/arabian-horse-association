@@ -13,6 +13,7 @@ import { AccountLayout, AccountOverview, EventMembershipPage, MembershipPage, Me
 import { FoalRegistrationPage, SignRequestPage } from './pages/FoalRegistration'
 import { DataSourcePage, DataSourceSearchPage, DataSourceSuccessPage, HorseRecordPage } from './pages/DataSource'
 import { TransferDetailPage, TransferPage, TransfersPage } from './pages/Transfer'
+import { TransferOfferPage } from './pages/TransferHandoff'
 import { CreateAccountPage, PasswordHelpPage, SetPasswordPage, SignInPage } from './pages/Auth'
 import { CalendarPage, ClubsPage, ContactPage, DocumentsPage, SearchPage, StaffPage } from './pages/Tools'
 
@@ -65,6 +66,7 @@ function App() {
             <Route path="officials" element={<OfficialsPage />} />
           </Route>
           <Route path="/sign/:id" element={<SignRequestPage />} />
+          <Route path="/transfer-offer/:id" element={<TransferOfferPage />} />
           <Route path="/clubs/:region" element={<ClubsPage />} />
           <Route path="*" element={tools.has(pathname.replace(/\/+$/, '')) ? <Navigate replace to={pathname.replace(/\/+$/, '')} /> : <Content />} />
         </Routes>
