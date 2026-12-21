@@ -294,7 +294,8 @@ export function MembershipPage() {
   if (donation) lines.push(['Arabian Horse Foundation gift', donation])
   const total = lines.reduce((s, [, n]) => s + n, 0)
   const clubs = data.clubs.filter((c) => (!region || c.region === region) && (!q || `${c.num} ${c.name}`.toLowerCase().includes(q.toLowerCase())))
-  const errs = { birth: !/^\d{2}\/\d{2}\/\d{4}$/.test(birth) ? 'Enter your birth date as MM/DD/YYYY.' : '', club: inClub === null ? 'Choose yes or no.' : inClub && !club ? 'Pick a club, or choose No.' : '', comp: comp === null ? 'Choose yes or no.' : '' }
+  const todayIso = new Date().toLocaleDateString('en-CA'), age = birth ? ageOn(birth) : 0
+  const errs = { birth: !birth ? 'Choose your birth date.' : birth > todayIso ? 'Your birth date cannot be in the future.' : type === 'youth' && age >= 19 ? `Youth membership is for members under 19. You are ${age}: choose an adult membership.` : '', club: inClub === null ? 'Choose yes or no.' : inClub && !club ? 'Pick a club, or choose No.' : '', comp: comp === null ? 'Choose yes or no.' : '' }
   const bad = Object.values(errs).some(Boolean)
   const saving = comp && inClub && club ? data.compCard[type as keyof typeof data.compCard][1] - compPrice : 0
   const pay = () => {
@@ -322,7 +323,9 @@ export function MembershipPage() {
               ))}
             </div>
             <label className="mt-4 block max-w-xs font-semibold">Birth date
-              <input inputMode="numeric" placeholder="MM/DD/YYYY" value={birth} onChange={(e) => setBirth(e.target.value.replace(/[^\d/]/g, '').slice(0, 10))} aria-invalid={tried && !!errs.birth} className={`field mt-1 font-normal ${tried && errs.birth ? '!border-[#b3142b]' : ''}`} />
+              <input type="date" min="1900-01-01" max={todayIso} value={birth} onChange={(e) => setBirth(e.target.value)}
+                onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* older browsers open it from the icon */ } }}
+                aria-invalid={tried && !!errs.birth} className={`field mt-1 cursor-pointer font-normal ${tried && errs.birth ? '!border-[#b3142b]' : ''}`} />
               {tried && errs.birth && <span role="alert" className="mt-1 block text-sm font-normal text-[#b3142b]">{errs.birth}</span>}
             </label>
           </fieldset>
@@ -410,6 +413,11 @@ export function MembershipPage() {
       </div>
     </>
   )
+}
+/** Whole years from a YYYY-MM-DD birth date to today. */
+function ageOn(iso: string) {
+  const b = new Date(`${iso}T12:00`), t = new Date()
+  return t.getFullYear() - b.getFullYear() - (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate()) ? 1 : 0)
 }
 const longDate = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 /** Annual memberships run 12 months from the month bought, so they end on the last day of that month a term later. */
