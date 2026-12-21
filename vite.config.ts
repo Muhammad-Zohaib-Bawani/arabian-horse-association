@@ -4,20 +4,23 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
+// where Brevo emails load their images from: the repo's emails/ folder on GitHub (public)
+const IMG = 'https://raw.githubusercontent.com/Muhammad-Zohaib-Bawani/arabian-horse-association/main/emails'
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /**
- * Stand-in backend for the preview: POST /api/send-email sends the account emails through Resend.
+ * Stand-in backend for the preview: POST /api/send-email sends the account emails through Brevo (when BREVO_API_KEY is set) or Resend.
  *   { kind: 'welcome', to, name, number, link }  the welcome email (emails/welcome-account.html) with the set-password link
  *   { kind: 'reset-code', to, name, number, code } the 6-digit password reset code
- * Runs inside the Vite dev and preview servers, so RESEND_API_KEY stays on the server and never reaches the browser.
+ * Runs inside the Vite dev and preview servers, so the API keys stay on the server and never reach the browser.
  * ponytail: dev/preview only; a production build needs the same handler as a real API route (serverless function).
  */
 function mailer(env: Record<string, string>): Plugin {
   const send = async (req: IncomingMessage, res: ServerResponse) => {
     const reply = (status: number, body: object) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)) }
     if (req.method !== 'POST') return reply(405, { error: 'Use POST.' })
-    if (!env.RESEND_API_KEY) return reply(500, { error: 'RESEND_API_KEY is not set in .env.local.' })
+    const brevo = !!env.BREVO_API_KEY
+    if (!brevo && !env.RESEND_API_KEY) return reply(500, { error: 'Set BREVO_API_KEY or RESEND_API_KEY in .env.local.' })
     let raw = ''
     for await (const chunk of req) { raw += chunk; if (raw.length > 4000) return reply(413, { error: 'Request too large.' }) }
     let b: Record<string, unknown>
@@ -37,9 +40,11 @@ function mailer(env: Record<string, string>): Plugin {
       }
       subject = 'New customer password requested'
       html = readFileSync('emails/welcome-account.html', 'utf8').replace(/\{\{(\w+)\}\}/g, (all, k: string) => (k in fields ? esc(fields[k]) : all))
+      // Brevo has no inline (cid:) images, so there the images load from a public URL
+      if (brevo) html = html.replace(/cid:aha-logo/g, `${IMG}/aha-logo.png`).replace(/cid:welcome-home/g, `${IMG}/welcome-home.jpg`)
       text = `Hello ${first},\n\nWelcome to the Arabian Horse Association! Your account number is ${number}.\nSet up your password within 48 hours:\n${fields.set_password_url}\n\nQuestions? info.registry@arabianhorses.org or 303-696-4500, Option 2.`
-      // inline images (cid:), so they show even when the site runs on localhost
-      attachments = [['aha-logo', 'aha-logo.png'], ['welcome-home', 'welcome-home.jpg']].map(([id, f]) => ({ filename: f, content: readFileSync(`emails/${f}`).toString('base64'), content_id: id }))
+      // Resend: inline images (cid:), so they show even when the site runs on localhost
+      if (!brevo) attachments = [['aha-logo', 'aha-logo.png'], ['welcome-home', 'welcome-home.jpg']].map(([id, f]) => ({ filename: f, content: readFileSync(`emails/${f}`).toString('base64'), content_id: id }))
     } else if (kind === 'reset-code') {
       if (!/^\d{6}$/.test(String(code))) return reply(400, { error: 'Bad code.' })
       subject = 'Your AHA password reset code'
@@ -50,6 +55,18 @@ function mailer(env: Record<string, string>): Plugin {
         <p style="color:#5b6472;font-size:13px">If you didn't ask for this, ignore this email. Your password stays the same.</p></div>`
       text = `Hi ${first},\n\nYour AHA password reset code for account ${number}: ${code}\nIt works for 10 minutes. If you didn't ask for this, ignore this email.`
     } else return reply(400, { error: 'Unknown email kind.' })
+
+    if (brevo) try {
+      // sender: an address verified in Brevo (Senders & IPs), as "Name <email>"
+      const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(env.BREVO_FROM ?? ''), fromName = m?.[1] || 'AHA', fromEmail = m?.[2] ?? (env.BREVO_FROM ?? '').trim()
+      if (!fromEmail) return reply(500, { error: 'BREVO_FROM is not set in .env.local.' })
+      const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ sender: { name: fromName, email: fromEmail }, to: [{ email: to, name }], subject, htmlContent: html, textContent: text }),
+      })
+      const out = (await r.json().catch(() => ({}))) as { messageId?: string; message?: string }
+      return r.ok ? reply(200, { id: out.messageId }) : reply(502, { error: out.message ?? `Brevo answered ${r.status}.` })
+    } catch { return reply(502, { error: 'Could not reach Brevo.' }) }
 
     try {
       const r = await fetch('https://api.resend.com/emails', {
@@ -68,7 +85,7 @@ function mailer(env: Record<string, string>): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  // '' prefix: read RESEND_* too; only VITE_* ever reach the browser bundle, so the key stays server-side
+  // '' prefix: read BREVO_* / RESEND_* too; only VITE_* ever reach the browser bundle, so the key stays server-side
   plugins: [react(), tailwindcss(), mailer(loadEnv(mode, process.cwd(), ''))],
   server: { port: 5199, strictPort: true, watch: { ignored: ['**/public/files/**'] } },
 }))
