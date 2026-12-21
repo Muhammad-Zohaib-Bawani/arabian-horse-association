@@ -244,3 +244,30 @@ html:has(dialog[open]) { overflow: hidden; }
   *, *::before, *::after, ::backdrop, ::details-content { animation-delay: 0s !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .enter, .skeleton { animation: none; }
 }
+
+/* Page loader: blurred portal, AHA emblem flipping in place */
+.page-loader {
+  position: fixed; inset: 0; z-index: 80;
+  display: grid; place-items: center;
+  background: rgb(255 255 255 / 0.35);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  opacity: 0; transition: opacity 0.3s ease;
+  perspective: 600px;
+}
+.page-loader.is-on { opacity: 1; }
+.page-loader-coin {
+  display: grid; place-items: center;
+  width: 6rem; height: 6rem; border-radius: 9999px;
+  background: var(--brand); color: #fff;
+  box-shadow: 0 12px 32px -8px rgb(61 26 69 / 0.45), 0 0 0 4px rgb(255 255 255 / 0.9);
+  animation: coin-flip 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes coin-flip {
+  0% { transform: rotateY(0deg); }
+  50% { transform: rotateY(180deg); }
+  100% { transform: rotateY(360deg); }
+}
+/* the emblem turns in place, so it stays on for reduced motion, just slower */
+@media (prefers-reduced-motion: reduce) {
+  .page-loader-coin { animation-duration: 2.6s; }
+}

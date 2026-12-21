@@ -6,6 +6,7 @@ import { canonical } from './lib'
 import { BackToTop, Footer, Header } from './components/Shell'
 import Palette from './components/Palette'
 import Viewer from './components/Viewer'
+import Loader from './components/Loader'
 import Home from './pages/Home'
 import ContentPage from './pages/ContentPage'
 import { AccountLayout, AccountOverview, DataSourcePage, EventMembershipPage, MembershipPage, OfficialsPage, ProgramsPage, ShowsPage, StatementPage, UpdateAccountPage } from './pages/Account'
@@ -61,6 +62,7 @@ function App() {
       <BackToTop />
       <Palette />
       <Viewer />
+      <Loader />
     </div>
   )
 }

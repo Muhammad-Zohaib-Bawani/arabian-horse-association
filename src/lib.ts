@@ -58,14 +58,24 @@ export function canonical(path: string) {
   return p
 }
 
+/** Count of content requests in flight; the page loader shows while it is above zero. */
+let pending = 0
+const listeners = new Set<() => void>()
+const setPending = (d: number) => { pending += d; listeners.forEach((f) => f()) }
+export const loading = {
+  subscribe: (f: () => void) => { listeners.add(f); return () => { listeners.delete(f) } },
+  get: () => pending,
+}
+
 const cache = new Map<string, Promise<unknown>>()
 export function getJson<T>(name: string): Promise<T> {
   if (!cache.has(name)) {
+    setPending(1)
     const p = fetch(`/content/${name}.json`).then((r) => {
       if (!r.ok || !r.headers.get('content-type')?.includes('json')) throw new Error(`Could not load ${name}`)
       return r.json()
     })
-    p.catch(() => cache.delete(name))
+    p.catch(() => cache.delete(name)).finally(() => setPending(-1))
     cache.set(name, p)
   }
   return cache.get(name) as Promise<T>
