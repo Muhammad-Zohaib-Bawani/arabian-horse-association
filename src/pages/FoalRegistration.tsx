@@ -1,13 +1,15 @@
 // Foal registration interview, built from "AHA Registration Application Interview Flow".
 // Runs on sample horses and owners only; nothing is sent or charged.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  AlertTriangle, ArrowLeft, Eraser, Signature as Signature_, Type, Upload, ArrowRight, Camera, Check, CheckCircle2, Dna, FileUp, Info, Mail, PenLine, Search, Send, ShoppingCart, Sparkles, Trash2, X,
+  AlertTriangle, ArrowLeft, Bell, Clock, Copy, Eraser, ExternalLink, Inbox, XCircle, Signature as Signature_, Type, Upload, ArrowRight, Camera, Check, CheckCircle2, Dna, FileUp, Info, Mail, PenLine, Search, Send, ShoppingCart, Sparkles, Trash2, X,
 } from 'lucide-react'
 import { useTitle } from '../lib'
 import { sample, useMode } from './accountMode'
+import { createRequests, emailFor, getRequest, ROLE_LABEL, statement, updateRequest, useRequests, type SignRequest, type SignRole } from './signRequests'
+import { emblem } from '../data/logo'
 
 /* ---------- sample registry data ---------- */
 
@@ -74,8 +76,8 @@ type Photo = { url: string; file: string }
 type SigMode = 'type' | 'draw' | 'upload'
 type Sig = { mode: SigMode; text: string; drawn: string; img: string; file: string }
 const newSig = (): Sig => ({ mode: 'type', text: '', drawn: '', img: '', file: '' })
-function sigProblem(s: Sig) {
-  if (s.mode === 'type') return s.text.trim().toLowerCase() === ME.toLowerCase() ? '' : s.text.trim() ? `The typed name must match the account holder exactly: ${ME}.` : `Type your full name, ${ME}.`
+function sigProblem(s: Sig, who = ME) {
+  if (s.mode === 'type') return s.text.trim().toLowerCase() === who.toLowerCase() ? '' : s.text.trim() ? `The typed name must match the account holder exactly: ${who}.` : `Type your full name, ${who}.`
   if (s.mode === 'draw') return s.drawn ? '' : 'Draw your signature in the box.'
   return s.img ? '' : 'Upload or take a photo of your signature.'
 }
@@ -204,7 +206,7 @@ function Options({ name, value, options, onChange, cols = 'sm:grid-cols-2', rend
     </div>
   )
 }
-function Signature({ agree, onAgree, sig, onSig, errs, text }: { agree: boolean; onAgree: (v: boolean) => void; sig: Sig; onSig: (v: Sig) => void; errs: Errors; text: string }) {
+function Signature({ agree, onAgree, sig, onSig, errs, text, who = ME }: { agree: boolean; onAgree: (v: boolean) => void; sig: Sig; onSig: (v: Sig) => void; errs: Errors; text: string; who?: string }) {
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
   const tabs: [SigMode, string, typeof PenLine][] = [['type', 'Type', Type], ['draw', 'Draw', Signature_], ['upload', 'Upload', Upload]]
   const pick = (file?: File) => { if (file) onSig({ ...sig, img: URL.createObjectURL(file), file: file.name }) }
@@ -216,7 +218,7 @@ function Signature({ agree, onAgree, sig, onSig, errs, text }: { agree: boolean;
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_12rem]">
         <div className="min-w-0">
           <p className="font-semibold">Electronic signature</p>
-          <p className="text-sm text-soft">Signing as <b className="text-ink">{ME}</b>. Type, draw or upload your signature.</p>
+          <p className="text-sm text-soft">Signing as <b className="text-ink">{who}</b>. Type, draw or upload your signature.</p>
           <div role="tablist" aria-label="How to sign" className="mt-2 inline-flex rounded-full border border-rule p-1">
             {tabs.map(([m, l, I]) => (
               <button key={m} type="button" role="tab" aria-selected={sig.mode === m} onClick={() => onSig({ ...sig, mode: m })} className={`relative inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors ${sig.mode === m ? 'text-white' : 'text-soft hover:text-brand'}`}>
@@ -227,8 +229,8 @@ function Signature({ agree, onAgree, sig, onSig, errs, text }: { agree: boolean;
           </div>
           <div role="tabpanel" className="mt-3">
             {sig.mode === 'type' && <>
-              <span className="relative block"><PenLine size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-soft" aria-hidden /><input aria-label="Type your full name" value={sig.text} onChange={(e) => onSig({ ...sig, text: e.target.value })} placeholder={ME} aria-invalid={!!errs.sig} className={`field !mt-0 pl-10 text-xl italic ${errs.sig ? '!border-[#b3142b]' : ''}`} style={{ fontFamily: 'var(--font-display)' }} /></span>
-              {sig.text.trim() && sig.text.trim().toLowerCase() === ME.toLowerCase() && <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#1d6b3a]"><CheckCircle2 size={15} aria-hidden />Name matches your account</p>}
+              <span className="relative block"><PenLine size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-soft" aria-hidden /><input aria-label="Type your full name" value={sig.text} onChange={(e) => onSig({ ...sig, text: e.target.value })} placeholder={who} aria-invalid={!!errs.sig} className={`field !mt-0 pl-10 text-xl italic ${errs.sig ? '!border-[#b3142b]' : ''}`} style={{ fontFamily: 'var(--font-display)' }} /></span>
+              {sig.text.trim() && sig.text.trim().toLowerCase() === who.toLowerCase() && <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#1d6b3a]"><CheckCircle2 size={15} aria-hidden />Name matches {who === ME ? 'your account' : 'the request'}</p>}
             </>}
             {sig.mode === 'draw' && <SignaturePad value={sig.drawn} onChange={(drawn) => onSig({ ...sig, drawn })} invalid={!!errs.sig} />}
             {sig.mode === 'upload' && (sig.img
@@ -331,13 +333,15 @@ function HorseSearch({ sex, horse, ok, onPick, onConfirm, error }: { sex: Horse[
 
 /* ---------- the interview ---------- */
 
-type CartItem = { name: string; breed: Breed; foaling: string; fee: number; extras: [string, number][]; pending: string[] }
+type Signer = { name: string; role: SignRole }
+type CartItem = { name: string; breed: Breed; foaling: string; fee: number; extras: [string, number][]; signers: Signer[]; dam: string; sire: string; method: string; dates: string[] }
+const signerText = (s: Signer) => `${s.name} (${ROLE_LABEL[s.role].replace('Recorded owner of the ', '').replace(' at ', ' owner at ')})`
 
 export function FoalRegistrationPage() {
   useTitle('Register a foal')
   const { mode } = useMode(), member = mode === 'member'
   const [f, setF] = useState<Form>(blank), [at, setAt] = useState('foaling'), [errs, setErrs] = useState<Errors>({}), [dir, setDir] = useState(1)
-  const [cart, setCart] = useState<CartItem[]>([]), [view, setView] = useState<'form' | 'cart' | 'paid'>('form')
+  const [cart, setCart] = useState<CartItem[]>([]), [view, setView] = useState<'form' | 'cart' | 'paid'>('form'), [sent, setSent] = useState<string[]>([])
   const head = useRef<HTMLHeadingElement>(null)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setF((p) => ({ ...p, [k]: v })); setErrs({}) }
   const breed = foalBreed(f.dam, f.sire)
@@ -350,11 +354,11 @@ export function FoalRegistrationPage() {
   const [, ageLabel, memberFee, otherFee] = feeFor(f.foaling)
   const fee = member ? memberFee : otherFee
   const extras: [string, number][] = [...(f.breedingChoice === 'designate' ? [['Breeder designation', 15] as [string, number]] : []), ...(f.foalingChoice === 'transfer' ? [['Transfer of foal', 15] as [string, number]] : [])]
-  const pending = [
-    damFoalingOwner !== ME && `${damFoalingOwner} (dam owner at foaling)`,
-    damBreedingOwner !== ME && damBreedingOwner !== damFoalingOwner && `${damBreedingOwner} (dam owner at breeding)`,
-    f.method !== 'Transported Semen' && sireOwner !== ME && `${sireOwner} (sire owner at breeding)`,
-  ].filter(Boolean) as string[]
+  const signers = [
+    damFoalingOwner !== ME && { name: damFoalingOwner, role: 'foaling' },
+    damBreedingOwner !== ME && damBreedingOwner !== damFoalingOwner && { name: damBreedingOwner, role: 'breeding' },
+    f.method !== 'Transported Semen' && sireOwner !== ME && { name: sireOwner, role: 'sire' },
+  ].filter(Boolean) as Signer[]
 
   useEffect(() => { head.current?.focus({ preventScroll: true }) }, [at, view])
   const jump = (id: string) => { setDir(steps.findIndex((s) => s.id === id) < i ? -1 : 1); setErrs({}); setAt(id); window.scrollTo({ top: 0, behavior: 'smooth' }) }
@@ -371,10 +375,18 @@ export function FoalRegistrationPage() {
   const reachable = (id: string) => !firstBad || steps.findIndex((s) => s.id === id) <= steps.findIndex((s) => s.id === firstBad.id)
 
   const addToCart = () => {
-    setCart((c) => [...c, { name: f.name.trim().toUpperCase(), breed: breed!, foaling: f.foaling, fee, extras, pending }])
+    setCart((c) => [...c, { name: f.name.trim().toUpperCase(), breed: breed!, foaling: f.foaling, fee, extras, signers, dam: f.dam!.name, sire: f.sire!.name, method: f.method, dates: f.dates.filter(Boolean).sort() }])
     setView('cart'); window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const another = () => { setF(blank); setAt('foaling'); setErrs({}); setView('form') }
+  // paying sends each other owner an email asking them to sign
+  const pay = () => {
+    setSent(createRequests(cart.flatMap((c) => c.signers.map((s) => ({
+      foal: c.name, breed: BREED[c.breed], foaling: c.foaling, dam: c.dam, sire: c.sire, method: c.method, dates: c.dates,
+      applicant: ME, applicantNumber: sample.number, applicantEmail: sample.email, signer: s.name, email: emailFor(s.name), role: s.role,
+    })))))
+    setView('paid'); window.scrollTo({ top: 0 })
+  }
   const total = cart.reduce((s, c) => s + c.fee + c.extras.reduce((a, [, n]) => a + n, 0), 0)
 
   const photo = (side: (typeof SIDES)[number]) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -405,7 +417,7 @@ export function FoalRegistrationPage() {
                 {view === 'cart' && <button type="button" aria-label={`Remove ${c.name}`} onClick={() => setCart(cart.filter((_, j) => j !== n))} className="grid size-11 place-items-center rounded-full text-soft hover:bg-brand-tint hover:text-[#b3142b]"><Trash2 size={18} aria-hidden /></button>}
               </div>
               {c.extras.length > 0 && <p className="mt-2 text-sm text-soft">Includes {c.extras.map(([l, x]) => `${l.toLowerCase()} ${usd(x)}`).join(', ')}</p>}
-              {c.pending.length > 0 && <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-[#fdf1e3] px-3 py-1 text-sm text-[#6b3a06]"><Send size={14} aria-hidden />Waiting on signatures: {c.pending.join('; ')}</p>}
+              {c.signers.length > 0 && view === 'cart' && <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-[#fdf1e3] px-3 py-1 text-sm text-[#6b3a06]"><Send size={14} aria-hidden />{view === 'cart' ? 'Will need signatures from' : 'Waiting on signatures'}: {c.signers.map(signerText).join('; ')}</p>}
             </li>
           ))}
           {!cart.length && <li className="rounded-2xl border border-dashed border-rule p-6 text-center text-soft">Your cart is empty.</li>}
@@ -414,13 +426,14 @@ export function FoalRegistrationPage() {
           <>
             <div className="mt-5 flex items-baseline justify-between border-t border-rule pt-4"><span className="font-semibold">Total{member ? ' (member rates)' : ''}</span><span className="font-display text-3xl tabular-nums text-brand-deep">{usd(total)}</span></div>
             <div className="mt-5 flex flex-wrap gap-3">
-              <button type="button" disabled={!cart.length} onClick={() => { setView('paid'); window.scrollTo({ top: 0 }) }} className="btn-solid disabled:opacity-50"><ShoppingCart size={18} aria-hidden />Pay {usd(total)}</button>
+              <button type="button" disabled={!cart.length} onClick={pay} className="btn-solid disabled:opacity-50"><ShoppingCart size={18} aria-hidden />Pay {usd(total)}</button>
               <button type="button" onClick={another} className="btn-line">Register another foal</button>
             </div>
-            <p className="mt-3 text-sm text-soft">You can add several foals before paying. DNA kits are sent once payment is made.</p>
+            <p className="mt-3 text-sm text-soft">You can add several foals before paying. DNA kits are sent, and other owners are emailed to sign, once payment is made.</p>
           </>
         )}
-        {view === 'paid' && <div className="mt-6 flex flex-wrap gap-3"><button type="button" onClick={() => { setCart([]); another() }} className="btn-solid">Register another foal</button><Link to="/account" className="btn-line">Back to my account</Link></div>}
+        {view === 'paid' && sent.length > 0 && <SignatureRequests ids={sent} />}
+        {view === 'paid' && <div className="mt-6 flex flex-wrap gap-3"><button type="button" onClick={() => { setCart([]); setSent([]); another() }} className="btn-solid">Register another foal</button><Link to="/account" className="btn-line">Back to my account</Link></div>}
       </div>
     )
   }
@@ -525,7 +538,7 @@ export function FoalRegistrationPage() {
         {f.method === 'Foreign semen imported' && <div className="mb-4"><Note>The foreign breeding certificate you uploaded is checked alongside this signature.</Note></div>}
         {sireOwner === ME
           ? <Signature agree={f.sireSign} onAgree={(v) => set('sireSign', v)} sig={f.sigSire} onSig={(v) => set('sigSire', v)} errs={errs} text={`I certify that I was the recorded owner of ${f.sire?.name} at the time of breeding, and that this stallion was bred to ${f.dam?.name} on the dates given.`} />
-          : <Note><p className="flex items-center gap-2 font-semibold"><Send size={16} aria-hidden />We'll ask {sireOwner} to sign</p><p>They get an email to confirm they owned {f.sire?.name} at the time of breeding. The application waits for their signature.</p></Note>}
+          : <Note><p className="flex items-center gap-2 font-semibold"><Send size={16} aria-hidden />We'll ask {sireOwner} to sign</p><p>Once you pay, they get an email to confirm they owned {f.sire?.name} at the time of breeding. The application waits for their signature, and you can follow it after payment.</p></Note>}
       </>,
     dna: <>
       <p className="mb-4 flex items-center gap-2 font-semibold"><Dna size={20} className="text-brand" aria-hidden />A DNA sample is required for this registration.</p>
@@ -576,7 +589,7 @@ export function FoalRegistrationPage() {
           {f.chips.length > 1 && <button type="button" aria-label={`Remove microchip ${n + 1}`} onClick={() => set('chips', f.chips.filter((_, j) => j !== n))} className="grid size-12 place-items-center rounded-xl text-soft hover:bg-brand-tint"><X size={18} aria-hidden /></button>}</div>
       ))}<button type="button" onClick={() => set('chips', [...f.chips, ''])} className="font-semibold text-brand underline underline-offset-4">Add another microchip</button><Err msg={errs.chips} /></div>}
     </>,
-    review: <Review f={f} breed={breed} steps={steps} jump={jump} fee={[ageLabel, fee, member]} extras={extras} pending={pending} owners={[damFoalingOwner, damBreedingOwner, sireOwner]} onAdd={addToCart} />,
+    review: <Review f={f} breed={breed} steps={steps} jump={jump} fee={[ageLabel, fee, member]} extras={extras} pending={signers.map(signerText)} owners={[damFoalingOwner, damBreedingOwner, sireOwner]} onAdd={addToCart} />,
   }
 
   return (
@@ -697,6 +710,188 @@ function Review({ f, breed, steps, jump, fee, extras, pending, owners, onAdd }: 
         <button type="button" onClick={() => jump(steps[steps.length - 2].id)} className="btn-line"><ArrowLeft size={18} aria-hidden />Back</button>
         <button type="button" disabled={bad.length > 0} onClick={onAdd} className="btn-solid ml-auto disabled:cursor-not-allowed disabled:opacity-50"><ShoppingCart size={18} aria-hidden />Add to cart</button>
       </div>
+    </div>
+  )
+}
+
+/* ---------- signature requests by email ---------- */
+
+const signLink = (id: string) => `${window.location.origin}/sign/${id}`
+const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+const STATUS: Record<SignRequest['status'], [string, string, typeof Clock]> = {
+  sent: ['Waiting to sign', 'bg-[#fdf1e3] text-[#6b3a06]', Clock],
+  signed: ['Signed', 'bg-[#e6f4ec] text-[#1d4d2f]', CheckCircle2],
+  declined: ['Declined', 'bg-[#fbe9eb] text-[#8a1022]', XCircle],
+}
+
+/** After payment: each email request, its status, and the email itself. */
+function SignatureRequests({ ids }: { ids: string[] }) {
+  const list = useRequests(ids), [open, setOpen] = useState<SignRequest | null>(null), [copied, setCopied] = useState('')
+  const waiting = list.filter((r) => r.status === 'sent').length
+  const copy = (id: string) => { navigator.clipboard?.writeText(signLink(id)); setCopied(id); setTimeout(() => setCopied(''), 1600) }
+  return (
+    <section aria-labelledby="sig-req" className="mt-8">
+      <h2 id="sig-req" className="text-2xl text-brand-deep">Signature requests</h2>
+      <p className="mt-1 text-soft">{waiting ? `We emailed ${list.length === 1 ? 'the other owner' : `${list.length} owners`} to sign. Still waiting on ${waiting === 1 ? 'one signature' : `${waiting} signatures`}; applications are reviewed once every signature is in.` : list.some((r) => r.status === 'declined') ? 'Every owner has answered. A declined request needs a registration specialist to follow up.' : 'Every requested signature is in. Your application moves on to AHA registration staff.'}</p>
+      <ul className="mt-4 space-y-3">
+        {list.map((r) => {
+          const [label, tone, I] = STATUS[r.status]
+          return (
+            <li key={r.id} className="rounded-2xl border border-rule bg-white p-5">
+              <div className="flex flex-wrap items-start gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-tint font-display text-brand" aria-hidden>{r.signer.split(' ').map((w) => w[0]).join('').slice(0, 2)}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{r.signer}</p>
+                  <p className="text-sm text-soft">{ROLE_LABEL[r.role]} · {r.foal}</p>
+                  <p className="text-sm text-soft">{r.email} · sent {when(r.sentAt)}{r.reminders ? ` · ${r.reminders} reminder${r.reminders > 1 ? 's' : ''}` : ''}</p>
+                </div>
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${tone}`}><I size={15} aria-hidden />{label}</span>
+              </div>
+              {r.status === 'signed' && <p className="mt-3 text-sm text-[#1d4d2f]">Signed {when(r.doneAt)}, {r.how}.</p>}
+              {r.status === 'declined' && <p className="mt-3 text-sm text-[#8a1022]">Declined {when(r.doneAt)}{r.reason ? `: “${r.reason.replace(/[.!?]+$/, '')}”` : ''}. A registration specialist will contact you.</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setOpen(r)} className="btn-line !min-h-10 !px-4 text-sm"><Mail size={16} aria-hidden />View email</button>
+                {r.status === 'sent' && <>
+                  <button type="button" onClick={() => updateRequest(r.id, { sentAt: new Date().toISOString(), reminders: r.reminders + 1 })} className="btn-line !min-h-10 !px-4 text-sm"><Bell size={16} aria-hidden />Send reminder</button>
+                  <button type="button" onClick={() => copy(r.id)} className="btn-line !min-h-10 !px-4 text-sm">{copied === r.id ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}{copied === r.id ? 'Link copied' : 'Copy signing link'}</button>
+                </>}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="mt-3 text-sm text-soft">Preview: emails are not really sent. Open “View email” to see what the owner receives and sign as them.</p>
+      <AnimatePresence>{open && <EmailPreview r={open} onClose={() => setOpen(null)} />}</AnimatePresence>
+    </section>
+  )
+}
+
+/** The email an owner receives, shown in a simple mail window. */
+function EmailPreview({ r, onClose }: { r: SignRequest; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    box.current?.focus()
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onClose])
+  const role = r.role === 'sire' ? `owned the sire, ${r.sire},` : `owned the dam, ${r.dam},`
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[70] grid place-items-center bg-ink/50 p-4" onClick={onClose}>
+      <motion.div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Email to ${r.signer}`} initial={{ y: 16, scale: 0.98 }} animate={{ y: 0, scale: 1 }} exit={{ y: 16, scale: 0.98 }}
+        onClick={(e) => e.stopPropagation()} className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl outline-none">
+        <div className="flex items-center gap-3 border-b border-rule bg-mist px-5 py-3">
+          <Inbox size={18} className="text-brand" aria-hidden /><span className="flex-1 font-semibold">Email preview</span>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid size-10 place-items-center rounded-full hover:bg-white"><X size={18} aria-hidden /></button>
+        </div>
+        <dl className="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1 border-b border-rule px-5 py-3 text-sm">
+          <dt className="text-soft">From</dt><dd>AHA Registration &lt;registration@arabianhorses.org&gt;</dd>
+          <dt className="text-soft">To</dt><dd>{r.signer} &lt;{r.email}&gt;</dd>
+          <dt className="text-soft">Subject</dt><dd className="font-semibold">Your signature is needed: foal registration for {r.foal}</dd>
+          <dt className="text-soft">Sent</dt><dd>{when(r.sentAt)}</dd>
+        </dl>
+        <div className="overflow-y-auto bg-mist p-4 sm:p-6">
+          <article className="mx-auto max-w-lg overflow-hidden rounded-xl bg-white shadow-sm">
+            <header className="flex items-center gap-3 bg-brand px-6 py-4 text-white">
+              <svg viewBox={emblem.vb} aria-hidden="true" className="size-9"><path fill="currentColor" fillRule="evenodd" d={emblem.d} /></svg>
+              <span className="font-display text-lg leading-tight">Arabian Horse<br />Association</span>
+            </header>
+            <div className="space-y-4 px-6 py-6 text-[0.98rem]">
+              <p>Hello {r.signer},</p>
+              <p><b>{r.applicant}</b> (AHA account {r.applicantNumber}) has applied to register the foal <b>{r.foal}</b>. AHA records show you {role} so your signature is needed before the application can be reviewed.</p>
+              <table className="w-full text-sm"><tbody>
+                {[['Foal', `${r.foal}, ${r.breed}`], ['Foaled', fmt(r.foaling)], ['Dam', r.dam], ['Sire', r.sire], ['Breeding', `${r.method}, ${r.dates.map(fmt).join(', ')}`], ['You sign as', ROLE_LABEL[r.role]]].map(([k, v]) => (
+                  <tr key={k} className="border-b border-rule last:border-0"><th scope="row" className="w-28 py-2 pr-3 text-left font-normal text-soft">{k}</th><td className="py-2">{v}</td></tr>
+                ))}
+              </tbody></table>
+              <p className="text-center"><Link to={`/sign/${r.id}`} onClick={onClose} className="btn-solid">Review and sign</Link></p>
+              <p className="text-sm text-soft">It takes about a minute. You can type, draw or upload your signature. If any detail is wrong, you can decline and tell us why.</p>
+              <p className="text-sm text-soft">This link is for you only and expires in 30 days. If you were not expecting this email, contact AHA Registration at 303-696-4500.</p>
+            </div>
+            <footer className="border-t border-rule px-6 py-3 text-xs text-soft">Arabian Horse Association · 6030 Greenwood Plaza Blvd, Suite 100 · Greenwood Village, CO 80111</footer>
+          </article>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 border-t border-rule px-5 py-3">
+          <a href={`/sign/${r.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-brand underline underline-offset-4"><ExternalLink size={16} aria-hidden />Open as {r.signer} in a new tab</a>
+          <span className="text-sm text-soft">Sign there and this status updates here.</span>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+/** The page the emailed link opens: the other owner reviews the application and signs or declines. */
+export function SignRequestPage() {
+  const { id = '' } = useParams()
+  const [r] = useRequests([id]), [loaded] = useState(() => !!getRequest(id))
+  useTitle(r ? `Sign for ${r.foal}` : 'Signature request')
+  const [agree, setAgree] = useState(false), [sig, setSig] = useState<Sig>(newSig), [errs, setErrs] = useState<Errors>({})
+  const [declining, setDeclining] = useState(false), [reason, setReason] = useState('')
+  const head = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { head.current?.focus({ preventScroll: true }) }, [r?.status])
+
+  if (!r) return (
+    <div className="wrap max-w-2xl py-16">
+      <h1 className="text-4xl text-brand-deep">Signature request not found</h1>
+      <p className="mt-3 text-soft">{loaded ? 'This request was removed.' : 'The link may have expired or been opened in a different browser. In this preview, requests only exist in the browser where the registration was paid.'}</p>
+      <Link to="/" className="btn-line mt-6">Go to the home page</Link>
+    </div>
+  )
+
+  const sign = () => {
+    const e: Errors = {}
+    if (!agree) e.attest = 'Tick the box to certify the statement.'
+    const p = sigProblem(sig, r.signer); if (p) e.sig = p
+    setErrs(e)
+    if (Object.keys(e).length) return
+    updateRequest(r.id, { status: 'signed', doneAt: new Date().toISOString(), how: sigLabel(sig) })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const decline = () => {
+    if (!reason.trim()) { setErrs({ reason: 'Tell us what is wrong, so the applicant and AHA can fix it.' }); return }
+    updateRequest(r.id, { status: 'declined', doneAt: new Date().toISOString(), reason: reason.trim() })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const done = r.status !== 'sent'
+
+  return (
+    <div className="wrap max-w-3xl py-10 md:py-14">
+      <p className="text-sm font-semibold uppercase tracking-[0.14em] text-brand">Signature request</p>
+      <h1 ref={head} tabIndex={-1} className="mt-1 text-[clamp(1.9rem,1.5rem+1.4vw,2.6rem)] leading-tight text-brand-deep outline-none">
+        {r.status === 'signed' ? 'Thank you, your signature is in' : r.status === 'declined' ? 'You declined this request' : `Sign for the foal ${r.foal}`}
+      </h1>
+      {done
+        ? <div className="mt-5"><Note tone={r.status === 'signed' ? 'ok' : 'warn'}>
+          {r.status === 'signed'
+            ? <p>You signed on {when(r.doneAt)}, {r.how}. {r.applicant} can see that you signed, and the application moves on to AHA registration staff. You can close this page.</p>
+            : <p>You declined on {when(r.doneAt)}: “{r.reason?.replace(/[.!?]+$/, '')}”. {r.applicant} has been told, and a registration specialist will follow up.</p>}
+        </Note></div>
+        : <p className="mt-3 text-lg text-soft">Hello {r.signer}. {r.applicant} has applied to register this foal, and AHA records list you as the <b className="text-ink">{ROLE_LABEL[r.role].toLowerCase()}</b>. Please check the details, then sign.</p>}
+
+      <section aria-label="Application details" className="mt-6 rounded-2xl border border-rule bg-white p-5">
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          {[['Foal name requested', r.foal], ['Breed', r.breed], ['Foaling date', fmt(r.foaling)], ['Applicant', `${r.applicant} (account ${r.applicantNumber})`], ['Dam', r.dam], ['Sire', r.sire], ['Breeding method', r.method], ['Service dates', r.dates.map(fmt).join(', ')]].map(([k, v]) => (
+            <div key={k}><dt className="text-sm text-soft">{k}</dt><dd className="font-semibold">{v}</dd></div>
+          ))}
+        </dl>
+      </section>
+
+      {!done && (declining
+        ? <section className="mt-6 space-y-3">
+          <h2 className="text-2xl text-brand-deep">Why can't you sign?</h2>
+          <label className="block font-semibold">What is wrong<textarea rows={4} value={reason} onChange={(e) => { setReason(e.target.value); setErrs({}) }} placeholder="For example: I did not own the mare on that date, or the service dates are wrong." aria-invalid={!!errs.reason} className={`field mt-1 font-normal ${errs.reason ? '!border-[#b3142b]' : ''}`} /></label>
+          <Err msg={errs.reason} />
+          <div className="flex flex-wrap gap-3"><button type="button" onClick={decline} className="btn-solid">Decline request</button><button type="button" onClick={() => { setDeclining(false); setErrs({}) }} className="btn-line">Back to signing</button></div>
+        </section>
+        : <section className="mt-6">
+          <h2 className="mb-3 text-2xl text-brand-deep">Your signature</h2>
+          <Signature who={r.signer} agree={agree} onAgree={(v) => { setAgree(v); setErrs({}) }} sig={sig} onSig={(v) => { setSig(v); setErrs({}) }} errs={errs} text={statement(r)} />
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={sign} className="btn-solid"><Signature_ size={18} aria-hidden />Sign and submit</button>
+            <button type="button" onClick={() => { setDeclining(true); setErrs({}) }} className="font-semibold text-brand underline underline-offset-4">Something is wrong, I can't sign</button>
+          </div>
+        </section>)}
+      <p className="mt-8 text-sm text-soft">Preview: nothing is sent. Your answer is saved in this browser so the applicant's page can show it.</p>
     </div>
   )
 }
