@@ -1,0 +1,379 @@
+// Transfer of ownership, from arabianhorses.org/registration/transfers and the AHA review pack (4.5):
+// the seller or the buyer starts it, every other recorded owner signs from an email link, the fee is paid online,
+// the original certificate is mailed (or a duplicate requested), then the Registry records the new owner.
+// Preview only: sample horses, nothing sent or charged.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  ArrowLeft, ArrowLeftRight, ArrowRight, BadgeCheck, Check, CircleDot, CreditCard, FileText, MailCheck, PartyPopper, Printer, Receipt, Search, ShieldCheck, Signature as SignIcon, Tag, UserRound,
+} from 'lucide-react'
+import { useTitle } from '../lib'
+import { Emblem } from '../components/Shell'
+import { printDoc, PrintSheet, ReceiptDoc } from '../components/Print'
+import { ME, regSlug, type RegHorse } from '../data/registry'
+import { Card, Choice, Handoff, PageHead, Pill, usd } from './Account'
+import { sample, useMode } from './accountMode'
+import { Err, fmt, newSig, Note, Signature, SignatureRequests, sigProblem, todayISO, type Errors, type Sig } from './FoalRegistration'
+import { createRequests, emailFor, useRequests } from './signRequests'
+import { addTransfer, FEE, getTransfer, pendingFor, registry, updateTransfer, useTransfers, type Transfer } from './transfers'
+
+const AHA_ADDRESS = ['Arabian Horse Association, Registry Services', '6030 Greenwood Plaza Blvd, Suite 100', 'Greenwood Village, CO 80111']
+const STEPS = [['role', 'Your part'], ['horse', 'Horse'], ['sale', 'Sale details'], ['sign', 'Sign and pay']] as const
+type StepId = (typeof STEPS)[number][0]
+const AHA_REGISTERED = (h: RegHorse) => h.breed !== 'Quarter Horse'
+const names = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0] ?? '')
+
+function HorseLine({ h }: { h: RegHorse }) {
+  return <>
+    <span className="block font-semibold">{h.name}</span>
+    <span className="block text-sm text-soft">{h.reg} · {h.color} {h.sex.toLowerCase()} · foaled {h.foaled}</span>
+    <span className="block text-sm text-soft">Recorded owner{h.owners.length > 1 ? 's' : ''}: {names(h.owners)}</span>
+  </>
+}
+
+/* ---------- the interview ---------- */
+
+export function TransferPage() {
+  const { mode } = useMode(), member = mode === 'member', nav = useNavigate(), list = useTransfers()
+  const [params] = useSearchParams()
+  const horses = useMemo(() => registry(list), [list])
+  const [step, setStep] = useState(0), [errs, setErrs] = useState<Errors>({})
+  const [role, setRole] = useState<'' | 'seller' | 'buyer'>((params.get('role') as 'seller' | 'buyer') ?? '')
+  const [reg, setReg] = useState(params.get('horse') ?? ''), [q, setQ] = useState(''), [isIt, setIsIt] = useState(false)
+  const [saleDate, setSaleDate] = useState(''), [buyer, setBuyer] = useState({ name: '', email: '', number: '' })
+  const [cert, setCert] = useState(''), [rush, setRush] = useState(false)
+  const [agree, setAgree] = useState(false), [sig, setSig] = useState<Sig>(newSig)
+  const head = useRef<HTMLHeadingElement>(null), first = useRef(true)
+  useEffect(() => { if (first.current) { first.current = false; return } head.current?.focus({ preventScroll: true }); head.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [step])
+
+  const h = horses.find((x) => regSlug(x.reg) === regSlug(reg))
+  const mine = horses.filter((x) => x.owners.includes(ME))
+  const others = h ? h.owners.filter((o) => o !== ME) : []
+  const sellers = role === 'seller' ? (h?.owners ?? []) : (h?.owners ?? [])
+  const buyerName = role === 'seller' ? buyer.name.trim() : sample.name
+  const signers = role === 'seller' ? others : (h?.owners ?? [])
+  const rate = member ? 0 : 1
+  const lines: [string, number][] = h ? [
+    [`Transfer of ownership, ${h.name} (${member ? 'member' : 'non-member'} rate)`, FEE.transfer[rate]],
+    ...(cert === 'lost' ? [['Duplicate Certificate of Registration', FEE.duplicate[rate]] as [string, number]] : []),
+    ...(rush ? [['Rush service, move to front of line', FEE.rush[rate]] as [string, number]] : []),
+  ] : []
+  const total = lines.reduce((a, [, n]) => a + n, 0)
+  const id: StepId = STEPS[step][0]
+
+  function check(s: StepId): Errors {
+    const e: Errors = {}
+    if (s === 'role' && !role) e.role = 'Choose whether you sold or bought the horse.'
+    if (s === 'horse') {
+      if (!h) e.horse = role === 'seller' ? 'Choose the horse you sold.' : 'Find and choose the horse you bought.'
+      else if (pendingFor(h, list)) e.horse = 'This horse already has a transfer in progress.'
+      else if (role === 'buyer' && h.owners.includes(ME)) e.horse = 'You are already a recorded owner of this horse.'
+      else if (role === 'buyer' && !isIt) e.isIt = 'Confirm this is the horse you bought.'
+    }
+    if (s === 'sale') {
+      if (!saleDate) e.saleDate = 'Enter the date of sale.'
+      else if (saleDate > todayISO()) e.saleDate = 'The date of sale cannot be in the future.'
+      else if (h && Number(saleDate.slice(0, 4)) < h.foaled) e.saleDate = `${h.name} was foaled in ${h.foaled}; the sale must be after that.`
+      if (role === 'seller') {
+        if (buyer.name.trim().split(/\s+/).length < 2) e.buyerName = "Enter the buyer's full name, or the farm or company name."
+        else if (h?.owners.some((o) => o.toLowerCase() === buyer.name.trim().toLowerCase())) e.buyerName = 'The buyer is already a recorded owner. Enter the new owner.'
+        if (!/^\S+@\S+\.\S+$/.test(buyer.email.trim())) e.buyerEmail = "Enter the buyer's email, so AHA can send them the new certificate details."
+        if (buyer.number && !/^\d{6,8}$/.test(buyer.number.trim())) e.buyerNumber = 'An AHA Owner Number has 6 to 8 digits. Leave it blank if the buyer is new to AHA.'
+      }
+      if (!cert) e.cert = 'Tell us where the original certificate is.'
+    }
+    if (s === 'sign') {
+      if (!agree) e.attest = 'Tick the box to certify the statement.'
+      const p = sigProblem(sig); if (p) e.sig = p
+    }
+    return e
+  }
+  const next = () => {
+    const e = check(id); setErrs(e)
+    if (Object.keys(e).length) { requestAnimationFrame(() => document.querySelector<HTMLElement>('[role=alert]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); return }
+    if (id !== 'sign') { setStep(step + 1); return }
+    pay()
+  }
+  function pay() {
+    if (!h) return
+    const ids = createRequests(signers.map((name, i) => ({
+      foal: h.name, breed: h.breed, foaling: '', dam: h.dam ?? '', sire: h.sire ?? '', method: '', dates: [],
+      applicant: sample.name, applicantNumber: sample.number, applicantEmail: sample.email,
+      signer: name, email: emailFor(name), role: role === 'buyer' && i === 0 ? 'seller' as const : 'coowner' as const,
+      transfer: { number: '', reg: h.reg, buyer: buyerName, sellers: h.owners, saleDate, sex: h.sex, color: h.color, foaled: h.foaled },
+    })))
+    const t = addTransfer({
+      role: role as 'seller' | 'buyer', reg: h.reg, horse: h.name, sellers: h.owners,
+      buyer: role === 'seller' ? { name: buyer.name.trim(), email: buyer.email.trim(), number: buyer.number.trim() } : { name: sample.name, email: sample.email, number: sample.number },
+      saleDate, cert: cert as 'original' | 'lost', rush, member, lines, total, requestIds: ids,
+      stage: ids.length ? 'signatures' : cert === 'lost' ? 'review' : 'certificate',
+    })
+    // the requests learn their transfer number once it exists
+    const raw = JSON.parse(localStorage.getItem('aha-sign-requests') ?? '{}')
+    ids.forEach((rid) => { if (raw[rid]?.transfer) raw[rid].transfer.number = t.number })
+    localStorage.setItem('aha-sign-requests', JSON.stringify(raw))
+    nav(`/account/transfers/${t.id}?new=1`)
+  }
+
+  const statementText = h ? (role === 'seller'
+    ? `I certify that I am ${others.length ? 'a recorded owner' : 'the recorded owner'} of ${h.name} (${h.reg}), that I sold this horse to ${buyerName || 'the buyer'} on ${fmt(saleDate) || 'the date given'}, and that I transfer all my ownership in the horse and its registration to the buyer.`
+    : `I certify that I bought ${h.name} (${h.reg}) from ${names(h.owners)} on ${fmt(saleDate) || 'the date given'}, and that the details I have given are true. I accept ownership of this horse as recorded by AHA.`) : ''
+
+  return (
+    <>
+      <PageHead title="Transfer ownership of a horse" intro="Keep ownership up to date after a sale, so breeding, showing and program awards are credited to the right owner. Either the seller or the buyer can start the transfer." />
+      <ol className="mb-6 grid grid-cols-4 gap-2" aria-label="Steps">
+        {STEPS.map(([s, label], i) => (
+          <li key={s} aria-current={i === step ? 'step' : undefined}>
+            <button type="button" disabled={i > step} onClick={() => { setErrs({}); setStep(i) }} className="w-full text-left disabled:cursor-default">
+              <span className={`block h-1.5 rounded-full transition-colors ${i <= step ? 'bg-brand' : 'bg-rule'}`} />
+              <span className={`mt-2 flex items-center gap-1.5 text-sm font-semibold ${i === step ? 'text-brand' : i < step ? 'text-ink' : 'text-soft'}`}>{i < step ? <Check size={15} aria-hidden /> : <span className="tabular-nums">{i + 1}.</span>}<span className="truncate">{label}</span></span>
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.section key={id} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.2 }} className="space-y-5">
+              <h2 ref={head} tabIndex={-1} className="text-2xl text-brand-deep outline-none">{id === 'role' ? 'Did you sell or buy the horse?' : id === 'horse' ? (role === 'seller' ? 'Which horse did you sell?' : 'Which horse did you buy?') : id === 'sale' ? 'About the sale' : 'Check, sign and pay'}</h2>
+
+              {id === 'role' && <>
+                <div role="radiogroup" aria-label="Your part in the sale" className="grid gap-4 md:grid-cols-2">
+                  <Choice name="role" value="seller" checked={role === 'seller'} onChange={(v) => { setRole(v as 'seller'); setReg(''); setErrs({}) }} className="flex-col !gap-1 p-5">
+                    <Tag size={24} className="text-brand" aria-hidden /><span className="mt-2 text-lg font-semibold">I sold a horse</span>
+                    <span className="text-soft">Choose one of your horses and tell us who bought it. Any co-owner signs from an email.</span>
+                  </Choice>
+                  <Choice name="role" value="buyer" checked={role === 'buyer'} onChange={(v) => { setRole(v as 'buyer'); setReg(''); setErrs({}) }} className="flex-col !gap-1 p-5">
+                    <ShieldCheck size={24} className="text-brand" aria-hidden /><span className="mt-2 text-lg font-semibold">I bought a horse</span>
+                    <span className="text-soft">Find the horse by name or registration number. We email the recorded owner to sign.</span>
+                  </Choice>
+                </div>
+                <Err msg={errs.role} />
+                <Note>You will need the <b>original Certificate of Registration</b>. If it is lost, you can ask for a duplicate in this form.</Note>
+              </>}
+
+              {id === 'horse' && role === 'seller' && <>
+                <div role="radiogroup" aria-label="Your horses" className="grid gap-3 md:grid-cols-2">
+                  {mine.map((x) => {
+                    const pending = pendingFor(x, list), ok = AHA_REGISTERED(x) && !pending
+                    return ok
+                      ? <Choice key={x.reg} name="horse" value={x.reg} checked={reg === x.reg} onChange={(v) => { setReg(v); setErrs({}) }}><span className="min-w-0 pr-6"><HorseLine h={x} /></span></Choice>
+                      : <div key={x.reg} className="rounded-2xl border-2 border-dashed border-rule p-4 opacity-70"><HorseLine h={x} /><span className="mt-1 block text-sm font-semibold text-[#8a4b08]">{pending ? `Transfer ${pending.number} in progress` : 'Not registered with AHA: transfer it with its own breed registry'}</span></div>
+                  })}
+                </div>
+                {!mine.length && <Note tone="warn">You have no horses on record. If you bought one, go back and choose “I bought a horse”.</Note>}
+                <Err msg={errs.horse} />
+                {h && others.length > 0 && <Note>{h.name} is co-owned with <b>{names(others)}</b>. AHA requires every recorded owner to sign, so we will email {others.length > 1 ? 'them' : others[0]} a signing link after you pay.</Note>}
+              </>}
+
+              {id === 'horse' && role === 'buyer' && <>
+                <label className="relative block"><span className="font-semibold">Registration number or horse name</span>
+                  <Search size={19} className="absolute bottom-3.5 left-3.5 text-soft" aria-hidden />
+                  <input value={q} onChange={(e) => { setQ(e.target.value); setErrs({}) }} placeholder="For example AHR*648803 or ROYAL ZAFIR" className="field mt-1 pl-11 font-normal" />
+                </label>
+                {q.trim().length >= 3 && (() => {
+                  const w = q.trim().toUpperCase().replace(/\W/g, '')
+                  const hits = horses.filter((x) => !x.owners.includes(ME) && AHA_REGISTERED(x) && (x.name.replace(/\W/g, '').includes(w) || regSlug(x.reg).includes(w))).slice(0, 6)
+                  return hits.length
+                    ? <div role="radiogroup" aria-label="Matching horses" className="grid gap-3 md:grid-cols-2">{hits.map((x) => <Choice key={x.reg} name="horse" value={x.reg} checked={reg === x.reg} onChange={(v) => { setReg(v); setIsIt(false); setErrs({}) }}><span className="min-w-0 pr-6"><HorseLine h={x} /></span></Choice>)}</div>
+                    : <Note tone="warn">No registered horse matches “{q.trim()}”. Check the number on the certificate. If the horse has no papers in your name and the seller can't be reached, see <Link to="/registration/broken-chain" className="font-semibold underline">Broken Chain of Ownership</Link>.</Note>
+                })()}
+                {q.trim().length < 3 && <p className="text-sm text-soft">Type at least 3 letters or digits. Try “ZAFIR” or “AHR*670311”.</p>}
+                {h && <label className="flex cursor-pointer items-start gap-3 font-medium"><input type="checkbox" checked={isIt} onChange={(e) => { setIsIt(e.target.checked); setErrs({}) }} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />Yes, {h.name} is the horse I bought from {names(h.owners)}.</label>}
+                <Err msg={errs.horse || errs.isIt} />
+              </>}
+
+              {id === 'sale' && h && <>
+                <label className="block max-w-xs font-semibold">Date of sale
+                  <input type="date" max={todayISO()} min={`${h.foaled}-01-01`} value={saleDate} onChange={(e) => { setSaleDate(e.target.value); setErrs({}) }} onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* icon still opens it */ } }} aria-invalid={!!errs.saleDate} className={`field mt-1 cursor-pointer font-normal ${errs.saleDate ? '!border-[#b3142b]' : ''}`} />
+                </label>
+                <Err msg={errs.saleDate} />
+                {role === 'seller'
+                  ? <fieldset className="space-y-4 rounded-2xl border border-rule p-5">
+                    <legend className="px-1 text-lg font-semibold">Buyer</legend>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="block font-semibold">Full name, farm or company<input value={buyer.name} onChange={(e) => { setBuyer({ ...buyer, name: e.target.value }); setErrs({}) }} aria-invalid={!!errs.buyerName} className={`field mt-1 font-normal ${errs.buyerName ? '!border-[#b3142b]' : ''}`} /><Err msg={errs.buyerName} /></label>
+                      <label className="block font-semibold">Email<input type="email" value={buyer.email} onChange={(e) => { setBuyer({ ...buyer, email: e.target.value }); setErrs({}) }} aria-invalid={!!errs.buyerEmail} className={`field mt-1 font-normal ${errs.buyerEmail ? '!border-[#b3142b]' : ''}`} /><Err msg={errs.buyerEmail} /></label>
+                    </div>
+                    <label className="block max-w-sm font-semibold">AHA Owner Number <span className="font-normal text-soft">(optional)</span><input inputMode="numeric" value={buyer.number} onChange={(e) => { setBuyer({ ...buyer, number: e.target.value.replace(/\D/g, '') }); setErrs({}) }} className="field mt-1 font-normal" /><span className="mt-1 block text-sm font-normal text-soft">New to AHA? Leave it blank and AHA creates one for the buyer.</span><Err msg={errs.buyerNumber} /></label>
+                  </fieldset>
+                  : <div className="grid gap-4 md:grid-cols-2">
+                    <div className="rounded-2xl border border-rule p-4"><p className="text-sm text-soft">Seller{h.owners.length > 1 ? 's' : ''} (recorded owner{h.owners.length > 1 ? 's' : ''})</p><p className="font-semibold">{names(h.owners)}</p><p className="mt-1 text-sm text-soft">Will get an email to sign</p></div>
+                    <div className="rounded-2xl border border-rule p-4"><p className="text-sm text-soft">Buyer (you)</p><p className="font-semibold">{sample.name}</p><p className="mt-1 text-sm text-soft">Owner Number {sample.number}</p></div>
+                  </div>}
+                <fieldset>
+                  <legend className="font-semibold">Where is the original Certificate of Registration?</legend>
+                  <div role="radiogroup" className="mt-2 grid gap-3 md:grid-cols-2">
+                    <Choice name="cert" value="original" checked={cert === 'original'} onChange={(v) => { setCert(v); setErrs({}) }}><span className="pr-6"><b className="block">I have it{role === 'buyer' ? ' (the seller gave it to me)' : ''}</b><span className="text-sm text-soft">Mail it to AHA after paying. We show the address.</span></span></Choice>
+                    <Choice name="cert" value="lost" checked={cert === 'lost'} onChange={(v) => { setCert(v); setErrs({}) }}><span className="pr-6"><b className="block">It is lost</b><span className="text-sm text-soft">Add a duplicate certificate, {usd(FEE.duplicate[rate])}. Your signature serves as the affidavit.</span></span></Choice>
+                  </div>
+                  <Err msg={errs.cert} />
+                </fieldset>
+                <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" checked={rush} onChange={(e) => setRush(e.target.checked)} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" /><span><b>Rush service, {usd(FEE.rush[rate])}</b><br /><span className="text-sm text-soft">Move this transfer to the front of the line once AHA has everything.</span></span></label>
+              </>}
+
+              {id === 'sign' && h && <>
+                <dl className="grid gap-x-6 gap-y-3 rounded-2xl border border-rule bg-white p-5 sm:grid-cols-2">
+                  {[['Horse', `${h.name}, ${h.reg}`], ['Described as', `${h.color} ${h.sex.toLowerCase()}, foaled ${h.foaled}`], ['Seller', names(sellers)], ['Buyer', buyerName], ['Date of sale', fmt(saleDate)], ['Certificate', cert === 'lost' ? 'Lost: duplicate requested' : 'Original, to be mailed to AHA']].map(([k, v]) => (
+                    <div key={k}><dt className="text-sm text-soft">{k}</dt><dd className="font-semibold">{v}</dd></div>
+                  ))}
+                </dl>
+                {signers.length > 0 && <Note>After you pay, we email {signers.length > 1 ? <>each owner a link to sign: <b>{names(signers)}</b></> : <><b>{signers[0]}</b> a link to sign</>}. The transfer is recorded once every owner has signed.</Note>}
+                <Signature agree={agree} onAgree={(v) => { setAgree(v); setErrs({}) }} sig={sig} onSig={(v) => { setSig(v); setErrs({}) }} errs={errs} text={statementText} />
+              </>}
+
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                {step > 0 && <button type="button" onClick={() => { setErrs({}); setStep(step - 1) }} className="btn-line"><ArrowLeft size={17} aria-hidden />Back</button>}
+                <button type="button" onClick={next} className="btn-solid">{id === 'sign' ? <><CreditCard size={18} aria-hidden />Pay {usd(total)}</> : <>Continue<ArrowRight size={17} aria-hidden /></>}</button>
+              </div>
+            </motion.section>
+          </AnimatePresence>
+        </div>
+
+        <aside className="xl:sticky xl:top-24 xl:self-start">
+          <Card title="Order summary" icon={Receipt}>
+            {h ? <>
+              <ul className="space-y-2">{lines.map(([l, n]) => <li key={l} className="flex gap-3 text-[0.95rem]"><span className="min-w-0 flex-1">{l}</span><span className="font-semibold tabular-nums">{usd(n)}</span></li>)}</ul>
+              <div className="mt-4 flex items-baseline justify-between border-t border-rule pt-4"><span className="font-semibold">Total</span><span className="font-display text-3xl text-brand-deep tabular-nums">{usd(total)}</span></div>
+            </> : <p className="text-soft">Choose a horse to see the fee.</p>}
+            <p className="mt-3 text-sm text-soft">Transfer fee: {usd(FEE.transfer[0])} for members, {usd(FEE.transfer[1])} for non-members, any age of horse (from December 1, 2026).{!member && <> <Link to="/account/membership" className="font-semibold text-brand underline">Members save {usd(FEE.transfer[1] - FEE.transfer[0])}</Link></>}</p>
+          </Card>
+          <div className="mt-4"><Handoff>Preview: Pay takes no money and emails are not sent. You can open each email and sign as the other owner.</Handoff></div>
+        </aside>
+      </div>
+    </>
+  )
+}
+
+/* ---------- one transfer: status, signatures, certificate, receipt ---------- */
+
+export function TransferDetailPage() {
+  const { id = '' } = useParams(), [params] = useSearchParams(), list = useTransfers()
+  const t = list.find((x) => x.id === id) ?? getTransfer(id)
+  const fresh = params.get('new') === '1'
+  if (!t) return <Navigate replace to="/account/transfers" />
+  return <TransferView t={t} fresh={fresh} />
+}
+
+function TransferView({ t, fresh }: { t: Transfer; fresh: boolean }) {
+  const reqs = useRequests(t.requestIds)
+  const signed = reqs.filter((r) => r.status === 'signed').length, declined = reqs.some((r) => r.status === 'declined')
+  const order = ['signatures', 'certificate', 'review', 'done'], at = order.indexOf(t.stage)
+  const counter = t.role === 'seller' ? `to ${t.buyer.name}` : `from ${names(t.sellers)}`
+  const head = useRef<HTMLHeadingElement>(null)
+  useTitle(`Transfer ${t.number}`)
+  useEffect(() => { head.current?.focus({ preventScroll: true }) }, [])
+  const steps: { title: string; text: React.ReactNode; state: 'done' | 'now' | 'next'; action?: React.ReactNode }[] = [
+    { title: 'Submitted and paid', text: `${new Date(t.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${usd(t.total)}`, state: 'done' },
+    { title: 'Owner signatures', state: !t.requestIds.length || at > 0 ? 'done' : 'now',
+      text: !t.requestIds.length ? 'Not needed: you are the only recorded owner and you signed.' : declined ? 'An owner declined. A registration specialist will contact you.' : `${signed} of ${reqs.length} signed${at > 0 ? '' : '. We emailed each owner a signing link.'}` },
+    { title: t.cert === 'lost' ? 'Duplicate certificate' : 'Original certificate received', state: at > 1 || (t.cert === 'lost' && at >= 1) ? 'done' : at === 1 ? 'now' : 'next',
+      text: t.cert === 'lost' ? 'A duplicate is issued with the transfer. There is nothing to mail.' : at > 1 ? `Received ${t.certAt ? new Date(t.certAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}.` : <>Mail the original certificate, signed on the back by the seller, to:<br /><b>{AHA_ADDRESS.join(', ')}</b></>,
+      action: at === 1 && t.cert === 'original' ? <button type="button" onClick={() => updateTransfer(t.id, { stage: 'review', certAt: new Date().toISOString() })} className="btn-line !min-h-10 !px-4 text-sm"><MailCheck size={16} aria-hidden />Preview: AHA receives it</button> : undefined },
+    { title: 'Registry review', state: at > 2 ? 'done' : at === 2 ? 'now' : 'next', text: at > 2 ? 'Checked by Registry Services.' : `Registry Services checks the papers${t.rush ? ' (rush: front of the line)' : ''}. Usually 2 to 3 weeks.`,
+      action: at === 2 ? <button type="button" onClick={() => updateTransfer(t.id, { stage: 'done', doneAt: new Date().toISOString() })} className="btn-line !min-h-10 !px-4 text-sm"><BadgeCheck size={16} aria-hidden />Preview: approve transfer</button> : undefined },
+    { title: 'Ownership recorded', state: at === 3 ? 'done' : 'next', text: at === 3 ? `${t.buyer.name} is now the recorded owner. The new certificate is mailed to the buyer.` : `${t.buyer.name} becomes the recorded owner and gets the new certificate.` },
+  ]
+  return (
+    <>
+      {fresh
+        ? <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand to-brand-deep p-6 text-white md:p-8">
+          <Emblem className="absolute -right-10 -top-10 size-56 text-white/[0.07]" />
+          <motion.span initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', bounce: 0.5, duration: 0.7 }} className="grid size-16 place-items-center rounded-full bg-white text-brand shadow-lg"><Check size={34} strokeWidth={3} aria-hidden /></motion.span>
+          <p className="mt-5 inline-flex items-center gap-2 text-sm uppercase tracking-[0.14em] text-brand-pale"><PartyPopper size={16} aria-hidden />Payment successful</p>
+          <h1 ref={head} tabIndex={-1} className="mt-1 text-[clamp(1.9rem,1.5rem+1.4vw,2.6rem)] leading-tight outline-none">Transfer {t.number} submitted</h1>
+          <p className="mt-2 max-w-[62ch] text-white/85">{t.horse}, {t.role === 'seller' ? 'sold' : 'bought'} {counter}. {t.requestIds.length ? `We emailed ${t.role === 'buyer' ? (t.sellers.length > 1 ? 'the sellers' : 'the seller') : t.requestIds.length > 1 ? 'the co-owners' : 'the co-owner'} to sign.` : t.cert === 'original' ? 'Next, mail the original certificate to AHA.' : 'It now goes to the Registry for review.'}</p>
+        </div>
+        : <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1"><Link to="/account/transfers" className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand hover:underline"><ArrowLeft size={17} aria-hidden />My transfers</Link>
+            <h1 ref={head} tabIndex={-1} className="text-[clamp(1.9rem,1.5rem+1.4vw,2.6rem)] leading-tight text-brand-deep outline-none">Transfer {t.number}</h1>
+            <p className="text-soft">{t.horse}, {t.role === 'seller' ? 'sold' : 'bought'} {counter}</p></div>
+          <StagePill t={t} />
+        </div>}
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0">
+          <Card title="Where it stands" icon={ArrowLeftRight}>
+            <ol className="relative">
+              {steps.map((s, i) => (
+                <li key={s.title} className="relative flex gap-4 pb-6 last:pb-0">
+                  {i < steps.length - 1 && <span className={`absolute left-[15px] top-8 h-[calc(100%-2rem)] w-0.5 ${s.state === 'done' ? 'bg-brand' : 'bg-rule'}`} aria-hidden />}
+                  <span className={`relative grid size-8 shrink-0 place-items-center rounded-full ${s.state === 'done' ? 'bg-brand text-white' : s.state === 'now' ? 'border-2 border-brand bg-white text-brand' : 'border-2 border-rule bg-white text-soft'}`}>{s.state === 'done' ? <Check size={16} strokeWidth={3} aria-hidden /> : <CircleDot size={14} aria-hidden />}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className={`font-semibold ${s.state === 'next' ? 'text-soft' : ''}`}>{s.title}{s.state === 'now' && <span className="ml-2 rounded-full bg-[#fdf1e3] px-2 py-0.5 text-xs font-semibold text-[#6b3a06]">Now</span>}</p>
+                    <p className="text-[0.95rem] text-soft">{s.text}</p>
+                    {s.action && <div className="mt-2">{s.action}</div>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Card>
+          {t.requestIds.length > 0 && <SignatureRequests ids={t.requestIds} />}
+        </div>
+        <aside className="space-y-4">
+          <Card title="Details" icon={FileText}>
+            <dl className="grid gap-2 text-[0.95rem]">
+              {[['Horse', t.horse], ['Registration', t.reg], ['Seller', names(t.sellers)], ['Buyer', t.buyer.name], ['Date of sale', fmt(t.saleDate)], ['Certificate', t.cert === 'lost' ? 'Duplicate' : 'Original']].map(([k, v]) => <div key={k} className="flex justify-between gap-4 border-b border-rule pb-2 last:border-0"><dt className="text-soft">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>)}
+            </dl>
+          </Card>
+          <Card title="Receipt" icon={Receipt}>
+            <ul className="space-y-2">{t.lines.map(([l, n]) => <li key={l} className="flex gap-3 text-[0.95rem]"><span className="min-w-0 flex-1">{l}</span><span className="font-semibold tabular-nums">{usd(n)}</span></li>)}</ul>
+            <div className="mt-4 flex items-baseline justify-between border-t border-rule pt-4"><span className="font-semibold">Total paid</span><span className="font-display text-3xl text-brand-deep tabular-nums">{usd(t.total)}</span></div>
+            <button type="button" onClick={printDoc} className="btn-line mt-4 w-full"><Printer size={18} aria-hidden />Print or save as PDF</button>
+          </Card>
+          <div className="flex flex-col gap-3"><Link to="/account/transfers" className="btn-solid">My transfers<ArrowRight size={17} aria-hidden /></Link></div>
+        </aside>
+      </div>
+      <PrintSheet>
+        <ReceiptDoc title={`Transfer of ownership, ${t.horse}`} number={t.number} paid={new Date(t.createdAt)}
+          billTo={[sample.name, `Account ${sample.number}`, sample.address[0], `${sample.address[1]}, ${sample.address[2]} ${sample.address[3]}`, sample.email]}
+          facts={[['Horse', t.horse], ['Registration', t.reg], ['Seller', names(t.sellers)], ['Buyer', t.buyer.name], ['Date of sale', fmt(t.saleDate)], ['Certificate', t.cert === 'lost' ? 'Duplicate requested' : 'Original to be mailed']]}
+          lines={t.lines} total={t.total}
+          note={t.cert === 'original' ? `Mail the original Certificate of Registration to ${AHA_ADDRESS.join(', ')}. Write ${t.number} on the envelope.` : 'A duplicate certificate will be issued to the buyer with the transfer.'} />
+      </PrintSheet>
+    </>
+  )
+}
+
+function StagePill({ t }: { t: Transfer }) {
+  const l = { signatures: 'Waiting for signatures', certificate: 'Waiting for certificate', review: 'In Registry review', done: 'Completed' }[t.stage]
+  return <Pill ok={t.stage === 'done'}>{l}</Pill>
+}
+
+/* ---------- my transfers and horses ---------- */
+
+export function TransfersPage() {
+  const list = useTransfers(), horses = useMemo(() => registry(list), [list]), mine = horses.filter((h) => h.owners.includes(ME))
+  return (
+    <>
+      <PageHead title="Transfers" intro="Your horses on record and every transfer you have started." />
+      <div className="mb-6 flex flex-wrap gap-3"><Link to="/account/transfer" className="btn-solid"><ArrowLeftRight size={18} aria-hidden />Start a transfer</Link><Link to="/registration/transfers" className="btn-line">How transfers work</Link></div>
+      <Card title="My transfers" icon={ArrowLeftRight}>
+        {list.length
+          ? <ul className="divide-y divide-rule">{list.map((t) => (
+            <li key={t.id}><Link to={`/account/transfers/${t.id}`} className="group flex flex-wrap items-center gap-3 py-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand">{t.role === 'seller' ? <Tag size={18} aria-hidden /> : <ShieldCheck size={18} aria-hidden />}</span>
+              <span className="min-w-0 flex-1"><b className="block group-hover:text-brand">{t.horse}</b><span className="text-sm text-soft">{t.number} · {t.role === 'seller' ? `Sold to ${t.buyer.name}` : `Bought from ${names(t.sellers)}`} · {fmt(t.saleDate)}</span></span>
+              <StagePill t={t} />
+            </Link></li>))}</ul>
+          : <p className="text-soft">No transfers yet.</p>}
+      </Card>
+      <Card title="My horses" icon={UserRound} className="mt-6">
+        <ul className="grid gap-3 md:grid-cols-2">{mine.map((h) => {
+          const p = pendingFor(h, list)
+          return (
+            <li key={h.reg} className="flex flex-wrap items-start gap-3 rounded-2xl border border-rule p-4">
+              <span className="min-w-0 flex-1"><HorseLine h={h} /></span>
+              {p ? <Link to={`/account/transfers/${p.id}`} className="text-sm font-semibold text-[#8a4b08] underline">Transfer {p.number}</Link>
+                : AHA_REGISTERED(h) ? <Link to={`/account/transfer?role=seller&horse=${encodeURIComponent(h.reg)}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand hover:underline"><SignIcon size={15} aria-hidden />Transfer</Link>
+                  : <span className="text-sm text-soft">Other registry</span>}
+            </li>
+          )
+        })}</ul>
+      </Card>
+    </>
+  )
+}

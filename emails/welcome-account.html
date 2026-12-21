@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!--
+  AHA "Welcome, your account is open" email, sent after Create an account.
+  Merge fields: {{first_name}} {{full_name}} {{account_number}} {{email}} {{set_password_url}} {{link_hours}} (48) {{membership_url}} {{help_url}} {{year}}
+  Email-safe: table layout, inline styles, no web fonts or scripts, 600px wide, works in Outlook, Gmail and Apple Mail.
+-->
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="x-apple-disable-message-reformatting">
+  <title>Welcome to the Arabian Horse Association</title>
+  <style>
+    @media (max-width: 620px) {
+      .container { width: 100% !important; }
+      .px { padding-left: 24px !important; padding-right: 24px !important; }
+      .stack { display: block !important; width: 100% !important; }
+      .stack-gap { padding-top: 12px !important; padding-left: 0 !important; }
+    }
+  </style>
+</head>
+<body style="margin:0; padding:0; background:#f4f1f5;">
+  <!-- preheader: shown in the inbox list, hidden in the email -->
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">Your AHA account number is {{account_number}}. Set your password within {{link_hours}} hours.</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f1f5;">
+    <tr>
+      <td align="center" style="padding:32px 12px;">
+        <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; background:#ffffff; border-radius:16px; overflow:hidden;">
+
+          <!-- header -->
+          <tr>
+            <td class="px" style="background:#642f6c; padding:28px 40px;">
+              <p style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:24px; letter-spacing:1px; color:#ffffff;">ARABIAN</p>
+              <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:10px; letter-spacing:2px; color:#e3cfe6;">HORSE ASSOCIATION</p>
+            </td>
+          </tr>
+
+          <!-- hero -->
+          <tr>
+            <td class="px" style="background:#4a2050; padding:36px 40px 32px;">
+              <p style="margin:0 0 6px; font-family:Arial, Helvetica, sans-serif; font-size:12px; letter-spacing:2px; text-transform:uppercase; color:#e3cfe6;">Your account is open</p>
+              <h1 style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:32px; line-height:1.2; font-weight:normal; color:#ffffff;">Welcome to AHA, {{first_name}}</h1>
+              <p style="margin:14px 0 0; font-family:Arial, Helvetica, sans-serif; font-size:16px; line-height:1.55; color:#f1e6f3;">Thank you for creating an account. You can now join, renew and do business with AHA online.</p>
+            </td>
+          </tr>
+
+          <!-- sign-in details -->
+          <tr>
+            <td class="px" style="padding:32px 40px 8px;">
+              <p style="margin:0 0 14px; font-family:Arial, Helvetica, sans-serif; font-size:16px; line-height:1.55; color:#2b2230;">Note this number: it is your website login, and you need it for all correspondence with AHA.</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="background:#f6eff7; border-radius:12px; padding:16px 18px;">
+                    <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:12px; color:#6b5f70;">Your account number is</p>
+                    <p style="margin:4px 0 0; font-family:'Courier New', Courier, monospace; font-size:28px; font-weight:bold; letter-spacing:2px; color:#4a2050;">{{account_number}}</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- button -->
+          <tr>
+            <td class="px" align="left" style="padding:24px 40px 8px;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td style="border-radius:999px; background:#642f6c;">
+                  <a href="{{set_password_url}}" style="display:inline-block; padding:14px 30px; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:bold; color:#ffffff; text-decoration:none; border-radius:999px;">Set your password &rarr;</a>
+                </td>
+              </tr></table>
+            </td>
+          </tr>
+
+          <!-- next steps -->
+          <tr>
+            <td class="px" style="padding:28px 40px 8px;">
+              <p style="margin:0 0 12px; font-family:Arial, Helvetica, sans-serif; font-size:13px; letter-spacing:1.5px; text-transform:uppercase; font-weight:bold; color:#642f6c;">What to do next</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:1.5; color:#2b2230;">
+                <tr>
+                  <td width="36" valign="top" style="padding:0 0 14px;"><div style="width:26px; height:26px; line-height:26px; border-radius:13px; background:#642f6c; color:#ffffff; text-align:center; font-size:13px; font-weight:bold;">1</div></td>
+                  <td valign="top" style="padding:2px 0 14px;"><b>Set your password</b> with the button above. The link works for {{link_hours}} hours.</td>
+                </tr>
+                <tr>
+                  <td width="36" valign="top" style="padding:0 0 14px;"><div style="width:26px; height:26px; line-height:26px; border-radius:13px; background:#642f6c; color:#ffffff; text-align:center; font-size:13px; font-weight:bold;">2</div></td>
+                  <td valign="top" style="padding:2px 0 14px;"><b>Sign in</b> with your account number and your new password to reach your Account Homepage.</td>
+                </tr>
+                <tr>
+                  <td width="36" valign="top" style="padding:0 0 14px;"><div style="width:26px; height:26px; line-height:26px; border-radius:13px; background:#642f6c; color:#ffffff; text-align:center; font-size:13px; font-weight:bold;">3</div></td>
+                  <td valign="top" style="padding:2px 0 14px;"><b>Buy what you need</b>: a Membership, a DataSource subscription or a Single Event Membership, from your Account Homepage. <a href="{{membership_url}}" style="color:#642f6c; font-weight:bold;">See membership options</a></td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- security note -->
+          <tr>
+            <td class="px" style="padding:12px 40px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td style="background:#faf7fb; border:1px solid #e7dcea; border-radius:12px; padding:14px 18px; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:1.5; color:#4b4150;">
+                  <b>Didn't create this account?</b> Someone may have used your email address, {{email}}. Call Registry Services at <a href="tel:+13036964500" style="color:#642f6c;">303.696.4500</a>, option 2. AHA will never ask for your password by email or phone.
+                </td>
+              </tr></table>
+            </td>
+          </tr>
+
+          <!-- footer -->
+          <tr>
+            <td class="px" style="background:#2b1630; padding:24px 40px; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:1.6; color:#cbb8cf;">
+              <p style="margin:0 0 6px; color:#ffffff; font-weight:bold;">Arabian Horse Association</p>
+              <p style="margin:0;">6030 Greenwood Plaza Blvd, Suite 100, Greenwood Village, CO 80111<br>303.696.4500 &middot; <a href="mailto:info@arabianhorses.org" style="color:#e3cfe6;">info@arabianhorses.org</a> &middot; <a href="{{help_url}}" style="color:#e3cfe6;">Help</a></p>
+              <p style="margin:12px 0 0; color:#9d8aa2;">You received this email because an AHA account was created for {{full_name}}. This is an account email, not marketing, so it is sent even if you have unsubscribed. &copy; {{year}} Arabian Horse Association.</p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

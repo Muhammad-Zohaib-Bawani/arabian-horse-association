@@ -5,6 +5,7 @@ import { ArrowRight, ArrowUp, ChevronDown, ExternalLink, Menu, Search, X } from 
 import { emblem, wordmark } from '../data/logo'
 import { authRoute, nav, resources } from '../lib'
 import { openPalette, sectionImg } from '../ui'
+import { signedIn, storedMembership, storedMode } from '../pages/accountMode'
 
 export const Emblem = ({ className = '' }: { className?: string }) => (
   <svg viewBox={emblem.vb} className={className} aria-hidden="true"><path fill="currentColor" fillRule="evenodd" d={emblem.d} /></svg>
@@ -27,6 +28,10 @@ export function Header() {
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState<string | null>(null)
   const { pathname } = useLocation()
+  // read on every route change, so the header follows sign-in and a membership bought in this preview
+  const [, bump] = useState(0)
+  useEffect(() => { const f = () => bump((n) => n + 1); addEventListener('aha-mode-changed', f); return () => removeEventListener('aha-mode-changed', f) }, [])
+  const mode = storedMode(), me = signedIn(), member = mode ? mode === 'member' : !!storedMembership(), initials = me ? me.name.split(' ').map((w) => w[0]).slice(0, 2).join('') : ''
   const ref = useRef<HTMLElement>(null), timer = useRef(0)
   const still = useReducedMotion()
   const later = (v: string | null, ms: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setMenu(v), ms) }
@@ -68,8 +73,13 @@ export function Header() {
           </ul>
         </nav>
         <button type="button" aria-label="Search the site" title="Search (Ctrl K)" onClick={openPalette} className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10"><Search size={20} /></button>
-        <Link to="/login" className="hidden whitespace-nowrap font-medium hover:text-brand-pale md:block">Log in</Link>
-        <Link to="/membership/join" className="btn-white !hidden whitespace-nowrap !px-5 sm:!inline-flex">Join AHA</Link>
+        {me
+          ? <Link to="/account" title="My account" className="hidden items-center gap-2.5 whitespace-nowrap rounded-full py-1 pl-1 pr-3 font-medium hover:bg-white/10 md:flex">
+              <span className="grid size-9 place-items-center rounded-full bg-white/15 font-display text-sm" aria-hidden>{initials}</span>
+              <span className="leading-tight"><span className="block text-[0.95rem]">{me.name.split(' ')[0]}</span><span className="block text-xs text-white/70">My account</span></span>
+            </Link>
+          : <Link to="/login" className="hidden whitespace-nowrap font-medium hover:text-brand-pale md:block">Log in</Link>}
+        {!member && <Link to="/membership/join" className="btn-white !hidden whitespace-nowrap !px-5 sm:!inline-flex">Join AHA</Link>}
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10 min-[1300px]:hidden" aria-expanded={open} aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>
           {open ? <X /> : <Menu />}
         </button>
@@ -117,7 +127,7 @@ export function Header() {
                 </details>
               ))}
               <ul className="grid grid-cols-2 gap-x-4 py-5">{resources.map((r) => <li key={r.href}><Link to={r.href} onClick={() => setOpen(false)} className="block py-2.5">{r.label}</Link></li>)}</ul>
-              <div className="flex gap-3 pb-10"><Link to="/membership/join" onClick={() => setOpen(false)} className="btn-solid flex-1">Join AHA</Link><Link to="/login" onClick={() => setOpen(false)} className="btn-line flex-1">Log in</Link></div>
+              <div className="flex gap-3 pb-10">{!member && <Link to="/membership/join" onClick={() => setOpen(false)} className="btn-solid flex-1">Join AHA</Link>}<Link to={me ? '/account' : '/login'} onClick={() => setOpen(false)} className="btn-line flex-1">{me ? 'My account' : 'Log in'}</Link></div>
             </nav>
           </motion.div>
         )}

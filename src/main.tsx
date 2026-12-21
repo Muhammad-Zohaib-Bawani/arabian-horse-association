@@ -9,9 +9,11 @@ import Viewer from './components/Viewer'
 import Loader from './components/Loader'
 import Home from './pages/Home'
 import ContentPage from './pages/ContentPage'
-import { AccountLayout, AccountOverview, DataSourcePage, EventMembershipPage, MembershipPage, MembershipSuccessPage, OfficialsPage, ProgramsPage, ShowsPage, StatementPage, UpdateAccountPage } from './pages/Account'
+import { AccountLayout, AccountOverview, EventMembershipPage, MembershipPage, MembershipSuccessPage, OfficialsPage, ProgramsPage, ShowsPage, StatementPage, UpdateAccountPage } from './pages/Account'
 import { FoalRegistrationPage, SignRequestPage } from './pages/FoalRegistration'
-import { CreateAccountPage, PasswordHelpPage, SignInPage } from './pages/Auth'
+import { DataSourcePage, DataSourceSearchPage, DataSourceSuccessPage, HorseRecordPage } from './pages/DataSource'
+import { TransferDetailPage, TransferPage, TransfersPage } from './pages/Transfer'
+import { CreateAccountPage, PasswordHelpPage, SetPasswordPage, SignInPage } from './pages/Auth'
 import { CalendarPage, ClubsPage, ContactPage, DocumentsPage, SearchPage, StaffPage } from './pages/Tools'
 
 const tools = new Set(['/calendar', '/contact', '/staff', '/documents', '/search'])
@@ -42,6 +44,7 @@ function App() {
           <Route path="/login" element={<SignInPage />} />
           <Route path="/login/create-account" element={<CreateAccountPage />} />
           <Route path="/login/password-help" element={<PasswordHelpPage />} />
+          <Route path="/login/set-password" element={<SetPasswordPage />} />
           <Route path="/account" element={<AccountLayout />}>
             <Route index element={<AccountOverview />} />
             <Route path="membership" element={<MembershipPage />} />
@@ -49,6 +52,12 @@ function App() {
             <Route path="statement" element={<StatementPage />} />
             <Route path="update" element={<UpdateAccountPage />} />
             <Route path="datasource" element={<DataSourcePage />} />
+            <Route path="datasource/success" element={<DataSourceSuccessPage />} />
+            <Route path="datasource/search" element={<DataSourceSearchPage />} />
+            <Route path="datasource/horse/:reg" element={<HorseRecordPage />} />
+            <Route path="transfer" element={<TransferPage />} />
+            <Route path="transfers" element={<TransfersPage />} />
+            <Route path="transfers/:id" element={<TransferDetailPage />} />
             <Route path="shows" element={<ShowsPage />} />
             <Route path="event-membership" element={<EventMembershipPage />} />
             <Route path="programs" element={<ProgramsPage />} />

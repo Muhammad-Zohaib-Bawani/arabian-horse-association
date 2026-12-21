@@ -271,3 +271,15 @@ html:has(dialog[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .page-loader-coin { animation-duration: 2.6s; }
 }
+
+/* ---------- printing: a clean document instead of the screen page ---------- */
+.print-sheet { display: none; }
+@media print {
+  @page { size: letter; margin: 14mm; }
+  html.print-doc body > *:not(.print-sheet) { display: none !important; }
+  html.print-doc .print-sheet { display: block; }
+  .print-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #fff; }
+  .print-sheet table, .print-sheet tr, .print-sheet section { break-inside: avoid; }
+  /* fallback when the page has no print sheet: drop the site chrome */
+  html:not(.print-doc) header, html:not(.print-doc) footer, html:not(.print-doc) nav, html:not(.print-doc) .page-loader { display: none !important; }
+}

@@ -6,13 +6,14 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowRight, BadgeCheck, Ban, CalendarClock, Check, ChevronRight, CircleDollarSign, Database, ExternalLink, FileText, Gavel, Home, IdCard, Info, Lock,
-  CreditCard, LogOut, Mail, MapPin, Medal, PartyPopper, PawPrint, Pencil, Phone, Printer, Receipt, Search, ShieldCheck, Sparkles, Trophy, UserRound, Users,
+  ArrowLeftRight, CreditCard, LogOut, Mail, MapPin, Medal, PartyPopper, PawPrint, Pencil, Phone, Printer, Receipt, Search, ShieldCheck, Sparkles, Trophy, UserRound, Users,
 } from 'lucide-react'
 import { OLD, useTitle } from '../lib'
 import { Emblem } from '../components/Shell'
+import { printDoc, PrintSheet, ReceiptDoc } from '../components/Print'
 import lists from '../data/auth.json'
 import data from '../data/member.json'
-import { ModeCtx, sample, signOut, storedMembership, storeMembership, useMode, type Membership, type Mode } from './accountMode'
+import { ModeCtx, sample, signOut, storedMode, storeMode, storedMembership, storeMembership, storedSub, storeSub, subActive, useMode, type Membership, type Mode, type Subscription } from './accountMode'
 
 const SECURE = {
   home: `${OLD}/login/account/accountLanding`, signOut: `${OLD}/login/signOut`, update: `${OLD}/login/account/accountUpdate`, password: `${OLD}/login/account/passwordHelp`,
@@ -21,7 +22,7 @@ const SECURE = {
   memberPrograms: `${OLD}/login/MemberEnrollmentProgram`, horsePrograms: `${OLD}/login/HorseEnrollmentProgram`,
 }
 const go = (url: string) => window.open(url, '_blank', 'noopener')
-const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: n % 1 ? 2 : 0 })
+export const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: n % 1 ? 2 : 0 })
 const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 
 /* ---------- sample account ---------- */
@@ -30,7 +31,7 @@ const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'nume
 
 /* ---------- shared pieces ---------- */
 
-function Card({ title, icon: Icon, action, children, className = '' }: { title: string; icon?: typeof Home; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Card({ title, icon: Icon, action, children, className = '' }: { title: string; icon?: typeof Home; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={`rounded-2xl border border-rule bg-white p-5 shadow-[0_1px_2px_rgb(0_0_0/0.04)] md:p-6 ${className}`}>
       <header className="mb-4 flex items-center gap-3">
@@ -42,13 +43,13 @@ function Card({ title, icon: Icon, action, children, className = '' }: { title: 
     </section>
   )
 }
-const Handoff = ({ children }: { children: React.ReactNode }) => (
+export const Handoff = ({ children }: { children: React.ReactNode }) => (
   <p className="flex gap-3 rounded-xl bg-brand-tint p-4 text-[0.95rem]"><Info size={20} className="mt-0.5 shrink-0 text-brand" aria-hidden /><span>{children}</span></p>
 )
 const Secure = ({ href, children, solid = true }: { href: string; children: React.ReactNode; solid?: boolean }) => (
   <button type="button" onClick={() => go(href)} className={solid ? 'btn-solid' : 'btn-line'}>{children}<ExternalLink size={16} aria-hidden /></button>
 )
-function PageHead({ title, intro }: { title: string; intro?: React.ReactNode }) {
+export function PageHead({ title, intro }: { title: string; intro?: React.ReactNode }) {
   useTitle(title)
   return (
     <div className="mb-6">
@@ -57,10 +58,10 @@ function PageHead({ title, intro }: { title: string; intro?: React.ReactNode }) 
     </div>
   )
 }
-const Pill = ({ ok, children }: { ok?: boolean; children: React.ReactNode }) => (
+export const Pill = ({ ok, children }: { ok?: boolean; children: React.ReactNode }) => (
   <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm font-semibold ${ok ? 'bg-[#e6f4ec] text-[#1d6b3a]' : 'bg-[#fdf1e3] text-[#8a4b08]'}`}>{ok ? <BadgeCheck size={15} aria-hidden /> : <Ban size={15} aria-hidden />}{children}</span>
 )
-function Choice({ name, value, checked, onChange, children, className = '' }: { name: string; value: string; checked: boolean; onChange: (v: string) => void; children: React.ReactNode; className?: string }) {
+export function Choice({ name, value, checked, onChange, children, className = '' }: { name: string; value: string; checked: boolean; onChange: (v: string) => void; children: React.ReactNode; className?: string }) {
   return (
     <label className={`relative flex cursor-pointer gap-3 rounded-2xl border-2 p-4 transition-colors ${checked ? 'border-brand bg-brand-tint' : 'border-rule hover:border-brand-pale'} ${className}`}>
       <input type="radio" name={name} value={value} checked={checked} onChange={() => onChange(value)} className="sr-only" />
@@ -90,19 +91,21 @@ function YesNo({ legend, value, onChange, name }: { legend: string; value: boole
 
 const MENU: [string, string, typeof Home][] = [
   ['/account', 'Overview', Home], ['/account/membership', 'Membership', IdCard], ['/account/statement', 'Statement', Receipt],
-  ['/account/update', 'Account details', UserRound], ['/account/datasource', 'DataSource', Database], ['/account/shows', 'Shows & rides', Trophy],
+  ['/account/update', 'Account details', UserRound], ['/account/datasource', 'DataSource', Database], ['/account/transfers', 'Transfers', ArrowLeftRight], ['/account/shows', 'Shows & rides', Trophy],
   ['/account/event-membership', 'Single event', CalendarClock], ['/account/programs', 'Programs', Medal], ['/account/officials', 'Officials directory', Gavel],
 ]
 
 export function AccountLayout() {
   const [membership, setMembership] = useState<Membership | null>(storedMembership)
-  const [mode, setMode] = useState<Mode>(membership ? 'member' : 'guest'), { pathname } = useLocation()
+  const [mode, setMode] = useState<Mode>(storedMode() ?? (membership ? 'member' : 'guest')), { pathname } = useLocation()
+  const [sub, setSub] = useState<Subscription | null>(storedSub)
   // buying a membership makes the account a member: the switch above moves to "Current member"
   const ctx = useMemo(() => ({
     mode, membership: mode === 'member' ? membership : null,
-    setMode: (m: Mode) => { if (m === 'guest') { storeMembership(null); setMembership(null) } setMode(m) },
-    buy: (m: Membership) => { storeMembership(m); setMembership(m); setMode('member') },
-  }), [mode, membership])
+    setMode: (m: Mode) => { if (m === 'guest') { storeMembership(null); setMembership(null) } storeMode(m); setMode(m) },
+    buy: (m: Membership) => { storeMembership(m); setMembership(m); storeMode('member'); setMode('member') },
+    sub, subscribe: (s: Subscription) => { storeSub(s); setSub(s) },
+  }), [mode, membership, sub])
   return (
     <ModeCtx.Provider value={ctx}>
       <div className="on-dark relative isolate overflow-hidden bg-brand-deep text-white">
@@ -159,19 +162,19 @@ const WANT: [string, typeof Home, 'member' | 'adult' | null, string][] = [
   ['Enter AHA National Shows online', Trophy, 'member', SECURE.home], ['Sign up for a committee', Users, 'adult', SECURE.home],
   ['View sweepstakes', Sparkles, 'member', SECURE.home], ['Advertise', FileText, 'member', SECURE.home],
   ['Judges and stewards directory', Gavel, null, '/account/officials'], ['Manage my prize money programs', CircleDollarSign, 'member', SECURE.home],
-  ['Enroll an unborn foal', PawPrint, null, '/account/foal-registration'], ['View member benefits', BadgeCheck, 'member', '/membership/member-benefits'],
+  ['Enroll an unborn foal', PawPrint, null, '/account/foal-registration'], ['Transfer ownership of a horse', ArrowLeftRight, null, '/account/transfer'], ['View member benefits', BadgeCheck, 'member', '/membership/member-benefits'],
   ['Enroll in AHA member programs', Medal, null, '/account/programs'], ['Enroll or renew AHA horse programs', PawPrint, null, '/account/programs#horse'],
   ['Horse and rider points and competition records', Trophy, 'member', SECURE.home], ['Sweepstakes nominated progeny performance reports', FileText, 'member', SECURE.home],
   ['Nominated sire breeding reports', FileText, 'member', SECURE.home], ['AHA recognized competition results', Medal, 'member', SECURE.home],
 ]
 
 export function AccountOverview() {
-  const { mode, setMode, membership } = useMode(), member = mode === 'member'
+  const { mode, setMode, membership, sub } = useMode(), member = mode === 'member', ds = subActive(sub) ? sub : null
   const [why, setWhy] = useState<string | null>(null)
   const kind = membership ? membership.label : 'Adult'
   const tiles: [string, string, typeof Home, boolean | null][] = [
     ['Balance', '$0.00', Receipt, null], ['Membership', member ? `${kind}, active` : 'None', IdCard, member],
-    ['DataSource', 'No subscription', Database, null], ['Shows & rides', 'None linked', Trophy, null],
+    ['DataSource', ds ? `${ds.label}, active` : 'No subscription', Database, ds ? true : null], ['Shows & rides', 'None linked', Trophy, null],
   ]
   return (
     <>
@@ -213,8 +216,15 @@ export function AccountOverview() {
           <Link to="/account/statement" className="btn-line mt-4">View statement</Link>
         </Card>
         <Card title="DataSource" icon={Database}>
-          <p>Search and view pedigrees, progeny and show results of US Purebred and Half-Arabian horses. Subscriptions run for a day, a month or a year{member ? ', and your membership gives you a discount' : ''}.</p>
-          <Link to="/account/datasource" className="btn-solid mt-4">Choose a subscription<ArrowRight size={17} aria-hidden /></Link>
+          {ds
+            ? <><p><Pill ok>Active</Pill> <span className="ml-1">{ds.label} subscription, access until {new Date(ds.until).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}.</span></p>
+              <Link to="/account/datasource/search" className="btn-solid mt-4"><Search size={17} aria-hidden />Open DataSource</Link></>
+            : <><p>Search and view pedigrees, progeny and show results of US Purebred and Half-Arabian horses. Subscriptions run for a day, a month or a year{member ? ', and your membership gives you a discount' : ''}.</p>
+              <Link to="/account/datasource" className="btn-solid mt-4">Choose a subscription<ArrowRight size={17} aria-hidden /></Link></>}
+        </Card>
+        <Card title="Horse transfers" icon={ArrowLeftRight}>
+          <p>Sold or bought a horse? Transfer the ownership online: pick the horse, add the other party, sign and pay. Other owners sign from an email link.</p>
+          <div className="mt-4 flex flex-wrap gap-3"><Link to="/account/transfer" className="btn-solid">Transfer a horse<ArrowRight size={17} aria-hidden /></Link><Link to="/account/transfers" className="btn-line">My transfers</Link></div>
         </Card>
         <Card title="Shows, rides and events" icon={Trophy}>
           <ul className="divide-y divide-rule">
@@ -419,7 +429,7 @@ function ageOn(iso: string) {
   const b = new Date(`${iso}T12:00`), t = new Date()
   return t.getFullYear() - b.getFullYear() - (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate()) ? 1 : 0)
 }
-const longDate = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+export const longDate = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 /** Annual memberships run 12 months from the month bought, so they end on the last day of that month a term later. */
 function expiryFor(term: string) {
   const years = term === 'Lifetime' ? 0 : parseInt(term) || 1
@@ -497,7 +507,7 @@ export function MembershipSuccessPage() {
               {m.lines.map(([l, n]) => <li key={l} className="flex gap-3 text-[0.95rem]"><span className="min-w-0 flex-1">{l}</span><span className="font-semibold tabular-nums">{usd(n)}</span></li>)}
             </ul>
             <div className="mt-4 flex items-baseline justify-between border-t border-rule pt-4"><span className="font-semibold">Total paid</span><span className="font-display text-3xl tabular-nums text-brand-deep">{usd(m.total)}</span></div>
-            <button type="button" onClick={() => window.print()} className="btn-line mt-4 w-full"><Printer size={18} aria-hidden />Print receipt</button>
+            <button type="button" onClick={printDoc} className="btn-line mt-4 w-full"><Printer size={18} aria-hidden />Print or save as PDF</button>
           </Card>
           <div className="mt-4 flex flex-col gap-3">
             <Link to="/account" className="btn-solid">Go to my account<ArrowRight size={17} aria-hidden /></Link>
@@ -506,6 +516,12 @@ export function MembershipSuccessPage() {
           <p className="mt-4 text-sm text-soft">Preview: no payment was taken. Reloading keeps you a member until you log out or switch to “No membership”.</p>
         </aside>
       </div>
+      <PrintSheet>
+        <ReceiptDoc title={`${m.label} membership, ${m.term.toLowerCase()}`} number={m.order} paid={paid}
+          billTo={[sample.name, `Account ${sample.number}`, sample.address[0], `${sample.address[1]}, ${sample.address[2]} ${sample.address[3]}`, sample.email]}
+          facts={[['Member', sample.name], ['Member number', sample.number], ['Starts', paid.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })], ['Valid through', m.expires ? longDate(m.expires) : 'Lifetime'], ['Club', m.club ?? 'None'], ['Membership card', 'Digital']]}
+          lines={m.lines} total={m.total} note="Your membership is active now. Your digital membership card is in your account at arabianhorses.org." />
+      </PrintSheet>
     </>
   )
 }
@@ -600,28 +616,6 @@ export function UpdateAccountPage() {
 }
 
 /* ---------- DataSource ---------- */
-
-export function DataSourcePage() {
-  const { mode } = useMode(), [pick, setPick] = useState('month')
-  return (
-    <>
-      <PageHead title="DataSource subscription" intro={<>Search pedigrees, progeny and show results of US Purebred and Half-Arabian horses. A new subscription starts on {today}.</>} />
-      <div role="radiogroup" aria-label="Subscription length" className="grid gap-4 md:grid-cols-3">
-        {data.datasource.map((p) => (
-          <Choice key={p.id} name="ds" value={p.id} checked={pick === p.id} onChange={setPick} className="flex-col !gap-1 p-6">
-            {p.id === 'year' && <span className="mb-1 w-fit rounded-full bg-brand px-2.5 py-0.5 text-xs font-semibold text-white">Best value</span>}
-            <span className="text-lg font-semibold">{p.label}</span>
-            <span className="font-display text-4xl text-brand-deep">{usd(p.price)}</span>
-            <span className="text-sm text-soft">{p.id === 'day' ? 'A quick lookup' : p.id === 'month' ? `${usd(p.price / 30 * 1)} a day` : `${usd(Math.round((p.price / 12) * 100) / 100)} a month`}</span>
-          </Choice>
-        ))}
-      </div>
-      {mode === 'member' ? <p className="mt-4 inline-flex items-center gap-2 text-[#1d6b3a]"><BadgeCheck size={18} aria-hidden />Your membership discount is applied at checkout.</p> : <p className="mt-4 text-soft">Current AHA members get a discount. <Link to="/account/membership" className="text-brand underline">Get a membership</Link></p>}
-      <p className="mt-2 text-sm text-soft">DataSource subscriptions are non-refundable and non-transferable.</p>
-      <div className="mt-6 flex flex-wrap gap-3"><Secure href={SECURE.datasource}>Continue to secure checkout</Secure><Link to="/datasource" className="btn-line">What is DataSource?</Link></div>
-    </>
-  )
-}
 
 /* ---------- shows ---------- */
 
