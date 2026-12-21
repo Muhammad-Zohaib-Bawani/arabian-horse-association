@@ -33,10 +33,19 @@ export function signIn(number: string, password: string) {
   sessionStorage.setItem(SESSION, acc.number)
   return true
 }
-export const signOut = () => sessionStorage.removeItem(SESSION)
+export const signOut = () => { sessionStorage.removeItem(SESSION); sessionStorage.removeItem(MEMBERSHIP) }
 
 /** The signed-in account, or the sample one when nobody has signed in. Read once per page load. */
 export const sample: Account = (typeof window !== 'undefined' && find(sessionStorage.getItem(SESSION) ?? '')) || DEMO
 
-export const ModeCtx = createContext<{ mode: Mode; setMode: (m: Mode) => void }>({ mode: 'guest', setMode: () => {} })
+/** A membership bought in this preview. Kept for the browser session, so the account stays a member on reload. */
+export type Membership = {
+  order: string; boughtAt: string; label: string; term: string; expires: string | null
+  club: string | null; lines: [string, number][]; total: number
+}
+const MEMBERSHIP = 'aha-preview-membership'
+export const storedMembership = (): Membership | null => { try { return JSON.parse(sessionStorage.getItem(MEMBERSHIP) ?? 'null') } catch { return null } }
+export const storeMembership = (m: Membership | null) => (m ? sessionStorage.setItem(MEMBERSHIP, JSON.stringify(m)) : sessionStorage.removeItem(MEMBERSHIP))
+
+export const ModeCtx = createContext<{ mode: Mode; setMode: (m: Mode) => void; membership: Membership | null; buy: (m: Membership) => void }>({ mode: 'guest', setMode: () => {}, membership: null, buy: () => {} })
 export const useMode = () => useContext(ModeCtx)

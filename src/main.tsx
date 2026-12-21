@@ -9,8 +9,8 @@ import Viewer from './components/Viewer'
 import Loader from './components/Loader'
 import Home from './pages/Home'
 import ContentPage from './pages/ContentPage'
-import { AccountLayout, AccountOverview, DataSourcePage, EventMembershipPage, MembershipPage, OfficialsPage, ProgramsPage, ShowsPage, StatementPage, UpdateAccountPage } from './pages/Account'
-import { FoalRegistrationPage } from './pages/FoalRegistration'
+import { AccountLayout, AccountOverview, DataSourcePage, EventMembershipPage, MembershipPage, MembershipSuccessPage, OfficialsPage, ProgramsPage, ShowsPage, StatementPage, UpdateAccountPage } from './pages/Account'
+import { FoalRegistrationPage, SignRequestPage } from './pages/FoalRegistration'
 import { CreateAccountPage, PasswordHelpPage, SignInPage } from './pages/Auth'
 import { CalendarPage, ClubsPage, ContactPage, DocumentsPage, SearchPage, StaffPage } from './pages/Tools'
 
@@ -45,6 +45,7 @@ function App() {
           <Route path="/account" element={<AccountLayout />}>
             <Route index element={<AccountOverview />} />
             <Route path="membership" element={<MembershipPage />} />
+            <Route path="membership/success" element={<MembershipSuccessPage />} />
             <Route path="statement" element={<StatementPage />} />
             <Route path="update" element={<UpdateAccountPage />} />
             <Route path="datasource" element={<DataSourcePage />} />
@@ -54,6 +55,7 @@ function App() {
             <Route path="foal-registration" element={<FoalRegistrationPage />} />
             <Route path="officials" element={<OfficialsPage />} />
           </Route>
+          <Route path="/sign/:id" element={<SignRequestPage />} />
           <Route path="/clubs/:region" element={<ClubsPage />} />
           <Route path="*" element={tools.has(pathname.replace(/\/+$/, '')) ? <Navigate replace to={pathname.replace(/\/+$/, '')} /> : <Content />} />
         </Routes>

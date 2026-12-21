@@ -1,18 +1,18 @@
 // The signed-in member area, redesigned.
 // It runs on sample data only: this front end has no connection to AHA's account system.
 // Each action ends by handing the member to the matching secure page on arabianhorses.org.
-import { Fragment, useMemo, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowRight, BadgeCheck, Ban, CalendarClock, Check, ChevronRight, CircleDollarSign, Database, ExternalLink, FileText, Gavel, Home, IdCard, Info, Lock,
-  LogOut, Mail, MapPin, Medal, PawPrint, Pencil, Phone, Receipt, Search, ShieldCheck, Sparkles, Trophy, UserRound, Users,
+  CreditCard, LogOut, Mail, MapPin, Medal, PartyPopper, PawPrint, Pencil, Phone, Printer, Receipt, Search, ShieldCheck, Sparkles, Trophy, UserRound, Users,
 } from 'lucide-react'
 import { OLD, useTitle } from '../lib'
 import { Emblem } from '../components/Shell'
 import lists from '../data/auth.json'
 import data from '../data/member.json'
-import { ModeCtx, sample, signOut, useMode, type Mode } from './accountMode'
+import { ModeCtx, sample, signOut, storedMembership, storeMembership, useMode, type Membership, type Mode } from './accountMode'
 
 const SECURE = {
   home: `${OLD}/login/account/accountLanding`, signOut: `${OLD}/login/signOut`, update: `${OLD}/login/account/accountUpdate`, password: `${OLD}/login/account/passwordHelp`,
@@ -95,8 +95,14 @@ const MENU: [string, string, typeof Home][] = [
 ]
 
 export function AccountLayout() {
-  const [mode, setMode] = useState<Mode>('guest'), { pathname } = useLocation()
-  const ctx = useMemo(() => ({ mode, setMode }), [mode])
+  const [membership, setMembership] = useState<Membership | null>(storedMembership)
+  const [mode, setMode] = useState<Mode>(membership ? 'member' : 'guest'), { pathname } = useLocation()
+  // buying a membership makes the account a member: the switch above moves to "Current member"
+  const ctx = useMemo(() => ({
+    mode, membership: mode === 'member' ? membership : null,
+    setMode: (m: Mode) => { if (m === 'guest') { storeMembership(null); setMembership(null) } setMode(m) },
+    buy: (m: Membership) => { storeMembership(m); setMembership(m); setMode('member') },
+  }), [mode, membership])
   return (
     <ModeCtx.Provider value={ctx}>
       <div className="on-dark relative isolate overflow-hidden bg-brand-deep text-white">
@@ -111,7 +117,7 @@ export function AccountLayout() {
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <div role="radiogroup" aria-label="Preview the account as" className="flex rounded-full bg-white/10 p-1 text-sm">
               {(['guest', 'member'] as const).map((m) => (
-                <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={`relative rounded-full px-4 py-2 font-semibold ${mode === m ? 'text-brand-deep' : 'text-white/80 hover:text-white'}`}>
+                <button key={m} role="radio" aria-checked={mode === m} onClick={() => ctx.setMode(m)} className={`relative rounded-full px-4 py-2 font-semibold ${mode === m ? 'text-brand-deep' : 'text-white/80 hover:text-white'}`}>
                   {mode === m && <motion.span layoutId="acct-mode" className="absolute inset-0 rounded-full bg-white" transition={{ type: 'spring', bounce: 0.2, duration: 0.4 }} />}
                   <span className="relative">{m === 'guest' ? 'No membership' : 'Current member'}</span>
                 </button>
@@ -160,10 +166,11 @@ const WANT: [string, typeof Home, 'member' | 'adult' | null, string][] = [
 ]
 
 export function AccountOverview() {
-  const { mode, setMode } = useMode(), member = mode === 'member'
+  const { mode, setMode, membership } = useMode(), member = mode === 'member'
   const [why, setWhy] = useState<string | null>(null)
+  const kind = membership ? membership.label : 'Adult'
   const tiles: [string, string, typeof Home, boolean | null][] = [
-    ['Balance', '$0.00', Receipt, null], ['Membership', member ? 'Adult, active' : 'None', IdCard, member],
+    ['Balance', '$0.00', Receipt, null], ['Membership', member ? `${kind}, active` : 'None', IdCard, member],
     ['DataSource', 'No subscription', Database, null], ['Shows & rides', 'None linked', Trophy, null],
   ]
   return (
@@ -182,7 +189,9 @@ export function AccountOverview() {
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Card title="Membership status" icon={IdCard} action={member ? <Pill ok>Active</Pill> : <Pill>No membership</Pill>} className={member ? '' : 'xl:col-span-2 border-brand/30 bg-gradient-to-br from-white to-brand-tint'}>
           {member
-            ? <p>Adult membership, 1 year. Renews on {new Date(Date.now() + 2.4e10).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Club: Colorado AHC.</p>
+            ? membership
+              ? <p>{membership.label} membership, {membership.term.toLowerCase()}. {membership.expires ? `Valid through ${longDate(membership.expires)}.` : 'Never expires.'} {membership.club ? `Club: ${membership.club}.` : 'No club affiliation.'}</p>
+              : <p>Adult membership, 1 year. Renews on {new Date(Date.now() + 2.4e10).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Club: Colorado AHC.</p>
             : <p className="max-w-[60ch]">You have no memberships. Most account tools need a current membership: add or renew yours to unlock them.</p>}
           <div className="mt-4 flex flex-wrap gap-3">
             <Link to="/account/membership" className="btn-solid">{member ? 'Renew or add a membership' : 'Get a membership'}<ArrowRight size={17} aria-hidden /></Link>
@@ -273,6 +282,7 @@ export function MembershipPage() {
   const [type, setType] = useState<Product>('adult1'), [card, setCard] = useState(false), [inClub, setInClub] = useState<boolean | null>(null)
   const [club, setClub] = useState<Club | null>(null), [region, setRegion] = useState(0), [q, setQ] = useState(''), [comp, setComp] = useState<boolean | null>(null)
   const [give, setGive] = useState(''), [birth, setBirth] = useState(''), [tried, setTried] = useState(false)
+  const { buy } = useMode(), nav = useNavigate()
   const product = data.memberships.find((m) => m.id === type)!
   const dues = club ? club.dues[type as keyof Club['dues']] : null
   const compPrice = comp ? data.compCard[type as keyof typeof data.compCard][inClub && club ? 0 : 1] : 0
@@ -287,11 +297,20 @@ export function MembershipPage() {
   const errs = { birth: !/^\d{2}\/\d{2}\/\d{4}$/.test(birth) ? 'Enter your birth date as MM/DD/YYYY.' : '', club: inClub === null ? 'Choose yes or no.' : inClub && !club ? 'Pick a club, or choose No.' : '', comp: comp === null ? 'Choose yes or no.' : '' }
   const bad = Object.values(errs).some(Boolean)
   const saving = comp && inClub && club ? data.compCard[type as keyof typeof data.compCard][1] - compPrice : 0
+  const pay = () => {
+    setTried(true)
+    if (bad) { requestAnimationFrame(() => document.querySelector<HTMLElement>('[role=alert]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); return }
+    buy({
+      order: `M-${Date.now().toString().slice(-7)}`, boughtAt: new Date().toISOString(), label: product.label, term: product.term,
+      expires: expiryFor(product.term), club: inClub && club ? titleClub(club.name) : null, lines, total,
+    })
+    nav('/account/membership/success')
+  }
   return (
     <>
       <PageHead title="New membership" intro={<>Your membership starts on {today}. An annual membership runs for 12 months from the month you buy it.</>} />
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <form className="space-y-8" noValidate onSubmit={(e) => { e.preventDefault(); setTried(true); if (!bad) go(SECURE.membership) }}>
+        <form className="space-y-8" noValidate onSubmit={(e) => { e.preventDefault(); pay() }}>
           <fieldset>
             <legend className="text-xl text-brand-deep">1. Type of membership</legend>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -368,7 +387,7 @@ export function MembershipPage() {
           </fieldset>
 
           <p className="text-sm text-soft">Memberships are non-refundable and non-transferable. Dues to AHA are not tax deductible as charitable contributions, though they may be deductible as business expenses if your tax adviser says so.</p>
-          <button className="btn-solid xl:hidden">Continue to secure checkout · {usd(total)}<ExternalLink size={16} aria-hidden /></button>
+          <button className="btn-solid xl:hidden"><CreditCard size={18} aria-hidden />Pay {usd(total)}</button>
         </form>
 
         <aside className="xl:sticky xl:top-24 xl:self-start">
@@ -383,15 +402,106 @@ export function MembershipPage() {
             </ul>
             {saving > 0 && <p className="mt-3 rounded-lg bg-[#e6f4ec] px-3 py-2 text-sm text-[#1d6b3a]">Your club saves you {usd(saving)} on the competition card.</p>}
             <div className="mt-4 flex items-baseline justify-between border-t border-rule pt-4"><span className="font-semibold">Total</span><motion.span key={total} initial={{ scale: 1.15 }} animate={{ scale: 1 }} className="font-display text-3xl text-brand-deep tabular-nums">{usd(total)}</motion.span></div>
-            <button type="button" onClick={() => { setTried(true); if (!bad) go(SECURE.membership) }} className="btn-solid mt-4 hidden w-full xl:inline-flex">Continue to secure checkout<ExternalLink size={16} aria-hidden /></button>
+            <button type="button" onClick={pay} className="btn-solid mt-4 hidden w-full xl:inline-flex"><CreditCard size={18} aria-hidden />Pay {usd(total)}</button>
             {tried && bad && <p role="alert" className="mt-3 text-sm text-[#b3142b]">Some answers are missing. Check the highlighted steps.</p>}
           </div>
-          <div className="mt-4"><Handoff>This preview cannot take payment. Checkout opens on arabianhorses.org, where you confirm these choices and pay.</Handoff></div>
+          <div className="mt-4"><Handoff>This preview takes no payment: Pay shows the confirmation a member would see. In the live system, payment is taken on AHA's secure checkout.</Handoff></div>
         </aside>
       </div>
     </>
   )
 }
+const longDate = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+/** Annual memberships run 12 months from the month bought, so they end on the last day of that month a term later. */
+function expiryFor(term: string) {
+  const years = term === 'Lifetime' ? 0 : parseInt(term) || 1
+  if (!years) return null
+  const d = new Date(), end = new Date(d.getFullYear() + years, d.getMonth() + 1, 0)
+  return end.toLocaleDateString('en-CA')
+}
+
+/* ---------- membership success ---------- */
+
+const UNLOCKED: [string, typeof Home, string][] = [
+  ['Enter AHA National Shows online', Trophy, '/account/shows'], ['View member benefits', BadgeCheck, '/membership/member-benefits'],
+  ['Enroll in AHA member programs', Medal, '/account/programs'], ['DataSource member discount', Database, '/account/datasource'],
+]
+
+export function MembershipSuccessPage() {
+  const { membership } = useMode()
+  useTitle('Membership confirmed')
+  const head = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { head.current?.focus({ preventScroll: true }) }, [])
+  if (!membership) return <Navigate replace to="/account/membership" />
+  const m = membership, paid = new Date(m.boughtAt)
+  return (
+    <>
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand to-brand-deep p-6 text-white md:p-8">
+        <Emblem className="absolute -right-10 -top-10 size-56 text-white/[0.07]" />
+        <motion.span initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', bounce: 0.5, duration: 0.7 }} className="grid size-16 place-items-center rounded-full bg-white text-brand shadow-lg">
+          <Check size={34} strokeWidth={3} aria-hidden />
+        </motion.span>
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
+          <p className="mt-5 inline-flex items-center gap-2 text-sm uppercase tracking-[0.14em] text-brand-pale"><PartyPopper size={16} aria-hidden />Payment successful</p>
+          <h1 ref={head} tabIndex={-1} className="mt-1 text-[clamp(1.9rem,1.5rem+1.4vw,2.6rem)] leading-tight outline-none">Welcome to AHA, {sample.name.split(' ')[0]}</h1>
+          <p className="mt-2 max-w-[60ch] text-white/85">Your {m.label.toLowerCase()} membership is active now. Member tools in your account are unlocked, and a receipt has been sent to {sample.email}.</p>
+        </motion.div>
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="space-y-6">
+          <motion.div initial={{ opacity: 0, rotateX: 20, y: 16 }} animate={{ opacity: 1, rotateX: 0, y: 0 }} transition={{ delay: 0.25, duration: 0.5 }} style={{ perspective: 800 }}
+            className="relative aspect-[1.586] w-full max-w-md overflow-hidden rounded-2xl bg-brand-deep p-5 text-white shadow-[0_24px_50px_-24px_var(--brand)]">
+            <Emblem className="absolute -bottom-12 -right-10 size-56 text-white/[0.08]" />
+            <div className="flex items-center gap-2"><Emblem className="size-8" /><span className="font-display leading-tight">Arabian Horse<br />Association</span></div>
+            <p className="mt-5 text-xs uppercase tracking-[0.14em] text-brand-pale">{m.label} member</p>
+            <p className="font-display text-2xl">{sample.name}</p>
+            <div className="absolute inset-x-5 bottom-4 flex items-end justify-between gap-3 text-sm">
+              <div><p className="text-xs text-white/60">Member number</p><p className="font-semibold tabular-nums">{sample.number}</p></div>
+              <div className="text-right"><p className="text-xs text-white/60">Valid through</p><p className="font-semibold">{m.expires ? longDate(m.expires) : 'Lifetime'}</p></div>
+            </div>
+          </motion.div>
+          <p className="-mt-3 text-sm text-soft">Your digital membership card. It also appears in your account.</p>
+
+          <Card title="Now unlocked" icon={Sparkles}>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {UNLOCKED.map(([label, Icon, to], i) => (
+                <motion.li key={label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 + i * 0.06 }}>
+                  <Link to={to} className="group flex min-h-14 items-center gap-3 rounded-2xl border border-rule bg-white p-3 transition hover:border-brand hover:bg-brand-tint">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand text-white"><Icon size={19} aria-hidden /></span>
+                    <span className="min-w-0 flex-1 font-medium">{label}</span><ChevronRight size={18} className="text-brand transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  </Link>
+                </motion.li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+
+        <aside>
+          <Card title="Receipt" icon={Receipt}>
+            <dl className="grid grid-cols-2 gap-y-1 text-sm">
+              <dt className="text-soft">Order</dt><dd className="text-right font-semibold tabular-nums">{m.order}</dd>
+              <dt className="text-soft">Paid</dt><dd className="text-right">{paid.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</dd>
+              <dt className="text-soft">Starts</dt><dd className="text-right">{paid.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</dd>
+              <dt className="text-soft">Club</dt><dd className="text-right">{m.club ?? 'None'}</dd>
+            </dl>
+            <ul className="mt-4 space-y-2 border-t border-rule pt-4">
+              {m.lines.map(([l, n]) => <li key={l} className="flex gap-3 text-[0.95rem]"><span className="min-w-0 flex-1">{l}</span><span className="font-semibold tabular-nums">{usd(n)}</span></li>)}
+            </ul>
+            <div className="mt-4 flex items-baseline justify-between border-t border-rule pt-4"><span className="font-semibold">Total paid</span><span className="font-display text-3xl tabular-nums text-brand-deep">{usd(m.total)}</span></div>
+            <button type="button" onClick={() => window.print()} className="btn-line mt-4 w-full"><Printer size={18} aria-hidden />Print receipt</button>
+          </Card>
+          <div className="mt-4 flex flex-col gap-3">
+            <Link to="/account" className="btn-solid">Go to my account<ArrowRight size={17} aria-hidden /></Link>
+            <Link to="/account/foal-registration" className="btn-line">Register a foal</Link>
+          </div>
+          <p className="mt-4 text-sm text-soft">Preview: no payment was taken. Reloading keeps you a member until you log out or switch to “No membership”.</p>
+        </aside>
+      </div>
+    </>
+  )
+}
+
 const titleClub = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Aha|Ahc|Aaha|Ahya|Usef|Nw|Ne|Sd|Nj|Ar|So|Ca|Inc)\b/g, (w) => (w === 'Inc' ? 'Inc' : w.toUpperCase()))
 
 /* ---------- statement ---------- */
