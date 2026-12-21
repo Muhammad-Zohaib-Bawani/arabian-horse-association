@@ -22,6 +22,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-
-# Crawled AHA documents (kept out of the repo)
-public/files/
