@@ -4,11 +4,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ArrowLeft, ArrowRight, BookOpen, RotateCw, UserPlus, X, Building2, CalendarDays, Check, CheckCircle2, Copy, Mail, MailCheck, ShieldCheck, Eye, EyeOff, FileText, HandHeart, Info, KeyRound, MapPin, Pencil, User } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Loader2, RotateCw, UserPlus, X, Building2, CalendarDays, Check, CheckCircle2, Copy, Mail, MailCheck, ShieldCheck, Eye, EyeOff, FileText, HandHeart, Info, KeyRound, MapPin, Pencil, User } from 'lucide-react'
 import { OLD, useTitle } from '../lib'
 import { Emblem } from '../components/Shell'
 import lists from '../data/auth.json'
-import { checkSetup, createAccount, findAccount, finishSetup, setPassword, setupLink, signIn, SETUP_LINK_HOURS, type Account } from './accountMode'
+import { checkSetup, createAccount, findAccount, finishSetup, sendEmail, setPassword, setupLink, signIn, SETUP_LINK_HOURS, type Account } from './accountMode'
 
 const AUTH = { signIn: `${OLD}/login`, create: `${OLD}/login/CreateAccount` }
 const byName = (a: string[]) => [...a].sort((x, y) => x.localeCompare(y))
@@ -178,7 +178,13 @@ export function PasswordHelpPage() {
   const wait = Math.max(0, 30 - Math.floor((now - sentAt) / 1000))
   useEffect(() => { if (step !== 1) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [step])
   const top = () => scrollTo({ top: 0 })
-  const send = () => { setCode(newCode()); setTyped(''); setCodeErr(''); const t = Date.now(); setSentAt(t); setNow(t); setMailOpen(true) }
+  const [mailErr, setMailErr] = useState<string | null>(null), [sending, setSending] = useState(false)
+  const send = async (a = acc) => {
+    if (!a) return
+    const c = newCode(); setCode(c); setTyped(''); setCodeErr(''); const t = Date.now(); setSentAt(t); setNow(t)
+    setSending(true); const e = await sendEmail(a, { kind: 'reset-code', code: c }); setSending(false)
+    setMailErr(e); setMailOpen(!!e)
+  }
 
   const err = { email: tried && !/^\S+@\S+\.\S+$/.test(v.email) ? 'Enter the email address on your account.' : '', num: tried && !/^\d+$/.test(v.num.trim()) ? 'Enter your account number, digits only.' : '' }
   const find = (e: React.FormEvent) => {
@@ -186,7 +192,7 @@ export function PasswordHelpPage() {
     if (!/^\S+@\S+\.\S+$/.test(v.email) || !/^\d+$/.test(v.num.trim())) return
     const a = findAccount(v.num, v.email)
     if (!a) { setNotFound(true); return }
-    setAcc(a); send(); setStep(1); top()
+    setAcc(a); send(a); setStep(1); top()
   }
   const verify = (e: React.FormEvent) => {
     e.preventDefault()
@@ -233,7 +239,11 @@ export function PasswordHelpPage() {
           )}
           {step === 1 && acc && (
             <form className="mt-8 max-w-md space-y-5" noValidate autoComplete="off" onSubmit={verify}>
-              <p className="flex gap-3 rounded-xl bg-[#e8f5ec] p-4 text-[#1d5b33]"><MailCheck size={20} className="mt-0.5 shrink-0" aria-hidden /><span>We emailed a 6-digit code to <b>{mask(acc.email)}</b>. It works for 10 minutes.</span></p>
+              {sending
+                ? <p role="status" className="flex gap-3 rounded-xl bg-brand-tint p-4"><Loader2 size={20} className="mt-0.5 shrink-0 animate-spin text-brand" aria-hidden />Sending a code to <b>{mask(acc.email)}</b>…</p>
+                : mailErr
+                  ? <p role="alert" className="flex gap-3 rounded-xl border border-[#b3142b]/30 bg-[#fdecee] p-4 text-[#8a1020]"><Info size={20} className="mt-0.5 shrink-0" aria-hidden /><span>We couldn't send the email: {mailErr} For this preview, the code is shown below.</span></p>
+                  : <p role="status" className="flex gap-3 rounded-xl bg-[#e8f5ec] p-4 text-[#1d5b33]"><MailCheck size={20} className="mt-0.5 shrink-0" aria-hidden /><span>We emailed a 6-digit code to <b>{mask(acc.email)}</b>. It works for 10 minutes.</span></p>}
               {mailOpen && (
                 <div className="relative overflow-hidden rounded-2xl border border-rule shadow-sm">
                   <div className="flex items-center gap-2 border-b border-rule bg-mist px-4 py-2 text-xs text-soft"><Mail size={14} aria-hidden /><span className="flex-1">Preview of the email, nothing is really sent</span>
@@ -253,7 +263,7 @@ export function PasswordHelpPage() {
               <button className="btn-solid w-full">Verify code<ArrowRight size={18} /></button>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[0.95rem]">
                 <button type="button" onClick={() => { setStep(0); setCodeErr('') }} className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand hover:underline"><ArrowLeft size={17} />Use different details</button>
-                <button type="button" disabled={wait > 0} onClick={send} className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:text-soft disabled:no-underline"><RotateCw size={16} aria-hidden />{wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'}</button>
+                <button type="button" disabled={wait > 0} onClick={() => send()} className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:text-soft disabled:no-underline"><RotateCw size={16} aria-hidden />{wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'}</button>
               </div>
             </form>
           )}
@@ -286,7 +296,7 @@ function check(d: Draft) {
 }
 
 export function CreateAccountPage() {
-  const [step, setStep] = useState(0), [d, setD] = useState(blank), [tried, setTried] = useState(false), [made, setMade] = useState<Account | null>(null), still = useReducedMotion()
+  const [step, setStep] = useState(0), [d, setD] = useState(blank), [tried, setTried] = useState(false), [made, setMade] = useState<{ acc: Account; error: string | null } | null>(null), [busy, setBusy] = useState(false), still = useReducedMotion()
   const errs = check(d), err = (k: keyof Draft) => (tried ? errs[k] : undefined)
   const set = (k: keyof Draft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setD({ ...d, [k]: e.target.value, ...(k === 'country' ? { state: '' } : {}) })
   const next = () => {
@@ -294,15 +304,17 @@ export function CreateAccountPage() {
     setStep(step + 1); scrollTo({ top: 0 })
   }
   const region = d.country === 'United States' ? STATES : d.country === 'Canada' ? PROVINCES : null
-  const create = () => {
+  const create = async () => {
+    if (busy) return
     const acc = createAccount({
       name: d.type === 'Corporation' ? d.company.trim() : `${d.firstName.trim()} ${d.lastName.trim()}`, email: d.email.trim(),
       address: [[d.address1, d.address2].filter((x) => x.trim()).join(', '), d.city, d.state, d.postal, d.country],
       phones: [[d.phoneType, d.phone, true]], birth: '',
     })
-    setD(blank); setMade(acc); scrollTo({ top: 0 })
+    setBusy(true); const error = await sendEmail(acc, { kind: 'welcome', link: setupLink(acc.number) }); setBusy(false)
+    setD(blank); setMade({ acc, error }); scrollTo({ top: 0 })
   }
-  if (made) return <Welcome acc={made} />
+  if (made) return <Welcome acc={made.acc} error={made.error} />
   const t = (k: keyof Draft, label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => (
     <Field label={label} error={err(k)} hint={hint}><input value={d[k]} onChange={set(k)} aria-invalid={!!err(k)} autoComplete="off" className={input(err(k))} {...extra} /></Field>
   )
@@ -371,16 +383,29 @@ export function CreateAccountPage() {
         </AnimatePresence>
         <div className="mt-8 flex flex-wrap gap-3">
           {step > 0 && <button type="button" className="btn-line" onClick={() => setStep(step - 1)}><ArrowLeft size={18} />Back</button>}
-          <button className="btn-solid">{step < 2 ? <>Next<ArrowRight size={18} /></> : <>Create account<Check size={18} /></>}</button>
+          <button className="btn-solid" disabled={busy}>{step < 2 ? <>Next<ArrowRight size={18} /></> : busy ? <>Creating account…<Loader2 size={18} className="animate-spin" /></> : <>Create account<Check size={18} /></>}</button>
         </div>
       </form>
     </Frame>
   )
 }
 
+/** Whether an account email went out, with a way to send it again. */
+function MailStatus({ to, error, busy, onResend }: { to: string; error: string | null; busy: boolean; onResend: () => void }) {
+  return (
+    <div role="status" className={`mb-3 flex gap-3 rounded-xl p-4 text-[0.95rem] ${error ? 'border border-[#b3142b]/30 bg-[#fdecee] text-[#8a1020]' : 'bg-[#e8f5ec] text-[#1d5b33]'}`}>
+      {error ? <Info size={20} className="mt-0.5 shrink-0" aria-hidden /> : <MailCheck size={20} className="mt-0.5 shrink-0" aria-hidden />}
+      <span className="min-w-0 flex-1">
+        {error ? <>We couldn't send the email: {error} For this preview, open the email below instead.</> : <>Email sent to <b className="[overflow-wrap:anywhere]">{to}</b>. Check your spam folder if it isn't there in a minute.</>}
+        <button type="button" onClick={onResend} disabled={busy} className="mt-1 flex min-h-11 items-center gap-2 font-semibold underline-offset-4 hover:underline">{busy ? <Loader2 size={16} className="animate-spin" /> : <RotateCw size={16} />}{busy ? 'Sending…' : 'Resend email'}</button>
+      </span>
+    </div>
+  )
+}
+
 /** Shown once the account is open: the new account number, and the emailed link to set a password. */
-function Welcome({ acc }: { acc: Account }) {
-  const [copied, setCopied] = useState(false), [mail, setMail] = useState(false), still = useReducedMotion(), link = setupLink(acc.number)
+function Welcome({ acc, error }: { acc: Account; error: string | null }) {
+  const [copied, setCopied] = useState(false), [mail, setMail] = useState(false), [mailErr, setMailErr] = useState(error), [busy, setBusy] = useState(false), still = useReducedMotion(), link = setupLink(acc.number)
   const copy = () => { navigator.clipboard?.writeText(acc.number).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }
   return (
     <Frame title="Welcome to the Arabian Horse Association" intro={<>Your account is open, {acc.name.split(' ')[0]}.</>}>
@@ -402,7 +427,8 @@ function Welcome({ acc }: { acc: Account }) {
         </ol>
       </motion.div>
       <div className="mt-6 max-w-md">
-        <button type="button" onClick={() => setMail(!mail)} aria-expanded={mail} className="btn-line w-full"><Mail size={18} />{mail ? 'Hide the email' : 'Open the email (preview)'}</button>
+        <MailStatus to={acc.email} error={mailErr} busy={busy} onResend={async () => { setBusy(true); setMailErr(await sendEmail(acc, { kind: 'welcome', link })); setBusy(false) }} />
+        {mailErr && <button type="button" onClick={() => setMail(!mail)} aria-expanded={mail} className="btn-line w-full"><Mail size={18} />{mail ? 'Hide the email' : 'Open the email (preview)'}</button>}
         {mail && (
           <div className="mt-4 overflow-hidden rounded-2xl border border-rule shadow-sm">
             <div className="flex items-center gap-2 border-b border-rule bg-mist px-4 py-2 text-xs text-soft"><Mail size={14} aria-hidden />Preview of the email, nothing is really sent</div>

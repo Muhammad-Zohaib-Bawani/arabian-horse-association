@@ -101,3 +101,12 @@ type Ctx = {
 }
 export const ModeCtx = createContext<Ctx>({ mode: 'guest', setMode: () => {}, membership: null, buy: () => {}, sub: null, subscribe: () => {} })
 export const useMode = () => useContext(ModeCtx)
+
+/** Sends an account email through the dev server (vite.config.ts → Resend). Resolves to an error message, or null when sent. */
+export async function sendEmail(acc: Account, mail: { kind: 'welcome'; link: string } | { kind: 'reset-code'; code: string }): Promise<string | null> {
+  try {
+    const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: acc.email, name: acc.name, number: acc.number, ...mail }) })
+    if (res.ok) return null
+    return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `The email service answered ${res.status}.`
+  } catch { return 'The email service could not be reached.' }
+}
