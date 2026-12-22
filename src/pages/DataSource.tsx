@@ -7,10 +7,9 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Check, Clock, CreditCard, Database, 
 import { useTitle } from '../lib'
 import { Emblem } from '../components/Shell'
 import { Letterhead, printDoc, PrintSheet, ReceiptDoc } from '../components/Print'
-import { byName, pedigree, progeny, regSlug, type RegHorse } from '../data/registry'
+import { byName, pedigree, progeny, REGISTRY, regSlug, type RegHorse } from '../data/registry'
 import { Card, Choice, Handoff, PageHead, Pill, usd } from './Account'
 import { sample, subActive, useMode, type Subscription } from './accountMode'
-import { registry, useTransfers } from './transfers'
 
 const PLANS = [
   { id: 'day', label: '1 Day', price: 10, member: 5, note: 'A quick lookup' },
@@ -148,7 +147,7 @@ function Locked() {
 }
 
 export function DataSourceSearchPage() {
-  const { sub } = useMode(), list = useTransfers(), horses = useMemo(() => registry(list), [list])
+  const { sub } = useMode(), horses = REGISTRY
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? '', breed = params.get('breed') ?? '', sex = params.get('sex') ?? ''
   const set = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }) }
@@ -211,8 +210,8 @@ function Pedigree({ h, link = true }: { h: RegHorse; link?: boolean }) {
 }
 
 export function HorseRecordPage() {
-  const { reg = '' } = useParams(), { sub } = useMode(), list = useTransfers()
-  const h = useMemo(() => registry(list).find((x) => regSlug(x.reg) === reg), [list, reg])
+  const { reg = '' } = useParams(), { sub } = useMode()
+  const h = useMemo(() => REGISTRY.find((x) => regSlug(x.reg) === reg), [reg])
   useTitle(h ? `${h.name} · DataSource` : 'Horse not found')
   const head = useRef<HTMLHeadingElement>(null)
   useEffect(() => { head.current?.focus({ preventScroll: true }) }, [reg])
