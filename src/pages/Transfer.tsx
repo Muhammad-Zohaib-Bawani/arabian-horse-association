@@ -129,7 +129,7 @@ export function TransferPage() {
       foal: h.name, breed: h.breed, foaling: '', dam: h.dam ?? '', sire: h.sire ?? '', method: '', dates: [],
       applicant: sample.name, applicantNumber: sample.number, applicantEmail: sample.email,
       signer: name, email: emailFor(name), role: role === 'buyer' && i === 0 ? 'seller' as const : 'coowner' as const,
-      transfer: { number: '', reg: h.reg, buyer: links[0]?.name || buyerName, sellers: h.owners, saleDate, sex: h.sex, color: h.color, foaled: h.foaled },
+      transfer: { number: '', reg: h.reg, buyer: links[0]?.name || buyerName, sellers: h.owners, saleDate: links[0]?.date || saleDate, sex: h.sex, color: h.color, foaled: h.foaled },
     })))
     const t = addTransfer({
       role: role as 'seller' | 'buyer', reg: h.reg, horse: h.name, sellers: h.owners,
@@ -153,7 +153,7 @@ export function TransferPage() {
   const statementText = h ? (role === 'seller'
     ? `I certify that I am ${others.length ? 'a recorded owner' : 'the recorded owner'} of ${h.name} (${h.reg}), that I sold this horse to ${buyerName || 'the buyer'} on ${fmt(saleDate) || 'the date given'}, and that I transfer all my ownership in the horse and its registration to the buyer.`
     : links.length
-      ? `I certify that ${h.name} (${h.reg}) was sold by ${names(h.owners)} to ${hops.slice(1, -1).join(', then to ')}, who sold it to me on ${fmt(saleDate) || 'the date given'}; that the Bills of Sale I uploaded are true; and that I accept ownership of this horse as recorded by AHA.`
+      ? `I certify that ${h.name} (${h.reg}) was sold by ${names(h.owners)} to ${hops.slice(1, -1).join(', then to ')}, who sold it to me on ${fmt(saleDate) || 'the date given'}; that the ${links.length > 1 ? 'Bills of Sale I uploaded are' : 'Bill of Sale I uploaded is'} true; and that I accept ownership of this horse as recorded by AHA.`
       : `I certify that I bought ${h.name} (${h.reg}) from ${names(h.owners)} on ${fmt(saleDate) || 'the date given'}, and that the details I have given are true. I accept ownership of this horse as recorded by AHA.`) : ''
 
   return (
@@ -377,7 +377,7 @@ function TransferView({ t, fresh }: { t: Transfer; fresh: boolean }) {
           <motion.span initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', bounce: 0.5, duration: 0.7 }} className="grid size-16 place-items-center rounded-full bg-white text-brand shadow-lg"><Check size={34} strokeWidth={3} aria-hidden /></motion.span>
           <p className="mt-5 inline-flex items-center gap-2 text-sm uppercase tracking-[0.14em] text-brand-pale"><PartyPopper size={16} aria-hidden />Payment successful</p>
           <h1 ref={head} tabIndex={-1} className="mt-1 text-[clamp(1.9rem,1.5rem+1.4vw,2.6rem)] leading-tight outline-none">Transfer {t.number} submitted</h1>
-          <p className="mt-2 max-w-[62ch] text-white/85">{t.horse}, {t.role === 'seller' ? 'sold' : 'bought'} {counter}. {hand ? `We notified ${t.buyer.name} to check the sale and upload the Bill of Sale. You'll get a notification when it is your turn.` : t.requestIds.length ? `We emailed ${t.role === 'buyer' ? (t.sellers.length > 1 ? 'the sellers' : 'the seller') : t.requestIds.length > 1 ? 'the co-owners' : 'the co-owner'} to sign.` : t.cert === 'original' ? 'Next, mail the original certificate to AHA.' : 'It now goes to the Registry for review.'}</p>
+          <p className="mt-2 max-w-[62ch] text-white/85">{t.horse}, {t.role === 'seller' ? 'sold' : 'bought'} {counter}. {hand ? `We notified ${t.buyer.name} to check the sale and sign. You'll get a notification when it is your turn.` : t.requestIds.length ? `We emailed ${t.role === 'buyer' ? (t.sellers.length > 1 ? 'the sellers' : 'the seller') : t.requestIds.length > 1 ? 'the co-owners' : 'the co-owner'} to sign.` : t.cert === 'original' ? 'Next, mail the original certificate to AHA.' : 'It now goes to the Registry for review.'}</p>
         </div>
         : <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1"><Link to="/account/transfers" className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand hover:underline"><ArrowLeft size={17} aria-hidden />My transfers</Link>
@@ -468,7 +468,7 @@ export function TransfersPage() {
           <li key={t.id}><Link to={`/transfer-offer/${t.id}`} className="group flex flex-wrap items-center gap-3 py-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand"><ShieldCheck size={18} aria-hidden /></span>
             <span className="min-w-0 flex-1"><b className="block group-hover:text-brand">{t.horse}</b><span className="text-sm text-soft">{t.number} · Sold to you by {t.seller?.name} · {fmt(t.saleDate)}</span></span>
-            {t.stage === 'buyer' ? <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-sm font-semibold text-white"><FileUp size={14} aria-hidden />Your turn: Bill of Sale</span> : <BuyerPill t={t} />}
+            {t.stage === 'buyer' ? <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-sm font-semibold text-white"><FileUp size={14} aria-hidden />Your turn: check and sign</span> : <BuyerPill t={t} />}
           </Link></li>))}</ul>
       </Card>}
       <Card title="My transfers" icon={ArrowLeftRight}>
