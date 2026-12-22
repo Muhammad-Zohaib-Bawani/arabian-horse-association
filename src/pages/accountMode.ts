@@ -10,17 +10,24 @@ const DEMO: Account = {
   address: ['1200 Sample Ranch Rd', 'Denver', 'Colorado', '80202', 'United States'],
   phones: [['Mobile', '303 555 0142', true], ['Home', '', false]], birth: '04/12/1988',
 }
+/** A second built-in account, so a sale can be tested from both sides in any browser. */
+const MOHSIN: Account = {
+  name: 'Mohsin Test', number: '1234567', email: 'mohsin.test@example.com',
+  address: ['1 Test Lane', 'Denver', 'Colorado', '80202', 'United States'],
+  phones: [['Mobile', '303 555 0100', true], ['Home', '', false]], birth: '01/01/1990',
+}
+const BUILT_IN: Record<string, Account> = { [DEMO.number]: DEMO, [MOHSIN.number]: MOHSIN }
 /** Every account in this preview signs in with this temporary password. */
 export const PREVIEW_PASSWORD = 'Abcd110#'
 const ACCOUNTS = 'aha-preview-accounts', SESSION = 'aha-preview-session'
 
 const stored = (): Record<string, Account> => { try { return JSON.parse(localStorage.getItem(ACCOUNTS) ?? '{}') } catch { return {} } }
-const find = (number: string) => (number === DEMO.number ? DEMO : stored()[number])
+const find = (number: string) => BUILT_IN[number] ?? stored()[number]
 const PASSWORDS = 'aha-preview-passwords'
 const passwords = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(PASSWORDS) ?? '{}') } catch { return {} } }
 
 /** Every account in this preview: the sample one and those made on "Create an account". */
-export const allAccounts = (): Account[] => [DEMO, ...Object.values(stored())]
+export const allAccounts = (): Account[] => Object.values({ ...stored(), ...BUILT_IN })
 
 /** The account with this number and email address, if both match. */
 export function findAccount(number: string, email: string) {
@@ -55,7 +62,7 @@ export function finishSetup(number: string, pw: string) {
 export function createAccount(a: Omit<Account, 'number'>): Account {
   const all = stored()
   let number = ''
-  do number = String(1200000 + Math.floor(Math.random() * 800000)); while (all[number] || number === DEMO.number)
+  do number = String(1200000 + Math.floor(Math.random() * 800000)); while (all[number] || BUILT_IN[number])
   const acc = { ...a, number }
   localStorage.setItem(ACCOUNTS, JSON.stringify({ ...all, [number]: acc }))
   const key = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')
