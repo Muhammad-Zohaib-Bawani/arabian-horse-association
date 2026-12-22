@@ -1,6 +1,7 @@
 // The hand-off between the two sides of a seller-started sale:
-// the seller pays and names the buyer -> the buyer is notified, checks the sale, uploads the Bill of Sale and signs
-// -> the seller is notified and uploads the Certificate of Registration -> the buyer sees it, and AHA takes over.
+// the seller pays and names the buyer -> the buyer is notified, checks the sale and signs (a Bill of Sale is optional)
+// -> the seller is notified and uploads the Certificate of Registration (or, if it is lost, AHA's duplicate request
+// and affidavit) -> the buyer sees it, and AHA takes over.
 // Preview only: files stay in this browser, nothing is sent.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -18,17 +19,34 @@ const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${M
 const KEEP = 700 * 1024, MAX = 10 * 1048576
 const OK_TYPE = /\.(pdf|jpe?g|png|heic)$/i
 
-type Need = { kind: string; label: string; hint: string; required: boolean }
+export type Need = { kind: string; label: string; hint: string; required: boolean }
+/** AHA's form for a lost certificate; the transfer details go at the bottom of it. */
+export const DUP_FORM = '/files/export/content.export/aha-forms/Form_DUP.pdf'
+// AHA: the seller's signed section on the back of the certificate records the sale. A Bill of Sale is only
+// required for a sale that is not on the certificate, so for a direct sale it is optional.
 export const BUYER_NEEDS: Need[] = [
-  { kind: 'bill', label: 'Bill of Sale', hint: 'Signed by you and the seller, with the date of sale and the horse’s name or registration number.', required: true },
-  { kind: 'other', label: 'Other document', hint: 'Optional: a purchase agreement, or anything else the Registry should see.', required: false },
+  { kind: 'bill', label: 'Bill of Sale', hint: 'The seller’s signed section (on the back of the certificate, or on AHA’s affidavit if it is lost) records this sale. Add a Bill of Sale only if you have one.', required: false },
+  { kind: 'other', label: 'Other document', hint: 'A purchase agreement, or anything else the Registry should see.', required: false },
 ]
-export const sellerNeeds = (t: Transfer): Need[] => t.cert === 'original'
+/** A lost certificate: AHA's duplicate request and affidavit, signed by the recorded owner and notarized, or with a copy of their driver's license instead. */
+export const lostCertNeeds = (notarized: boolean): Need[] => [
+  { kind: 'affidavit', label: 'Duplicate Certificate Request and Affidavit', hint: 'AHA’s form, filled in and signed by the recorded owner, with this transfer written at the bottom.', required: true },
+  { kind: 'license', label: 'Driver’s license of the recorded owner', hint: notarized ? 'Not needed, the affidavit is notarized.' : 'A clear photo of the front. It stands in for a notary.', required: !notarized },
+]
+export const sellerNeeds = (t: Transfer, notarized = false): Need[] => t.cert === 'original'
   ? [
     { kind: 'certFront', label: 'Certificate of Registration, front', hint: 'A clear photo or scan of the whole page.', required: true },
     { kind: 'certBack', label: 'Certificate of Registration, back', hint: 'With the Seller section filled in and signed by every recorded owner.', required: true },
   ]
-  : [{ kind: 'other', label: 'Other document', hint: 'Optional. The certificate is lost, so a duplicate is issued and there is nothing to scan.', required: false }]
+  : lostCertNeeds(notarized)
+
+/** What to do when the certificate is lost, and whether the affidavit is notarized. */
+export function LostCertNote({ notarized, onNotarized }: { notarized: boolean; onNotarized: (v: boolean) => void }) {
+  return <>
+    <Note>The certificate is lost, so AHA needs its <a href={DUP_FORM} target="_blank" rel="noreferrer" className="font-semibold underline">Duplicate Certificate Request and Affidavit Form</a>, signed by the recorded owner, with this transfer written at the bottom. Have it notarized, or add a photo of the owner’s driver’s license instead.</Note>
+    <label className="flex cursor-pointer items-start gap-3 font-medium"><input type="checkbox" checked={notarized} onChange={(e) => onNotarized(e.target.checked)} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />The affidavit is notarized</label>
+  </>
+}
 
 /** A sample file for the preview, drawn as an image: lets you try the flow without a real document. */
 function sampleDoc(kind: string, label: string, t: Transfer): Doc {
@@ -43,7 +61,7 @@ function sampleDoc(kind: string, label: string, t: Transfer): Doc {
   return { kind, name: `${label.toLowerCase().replace(/\W+/g, '-')}-sample.jpg`, size: Math.round(url.length * 0.75), type: 'image/jpeg', url, at: new Date().toISOString() }
 }
 
-function FileField({ need, doc, onDoc, error, t }: { need: Need; doc?: Doc; onDoc: (d?: Doc) => void; error?: string; t: Transfer }) {
+export function FileField({ need, doc, onDoc, error, t }: { need: Need; doc?: Doc; onDoc: (d?: Doc) => void; error?: string; t: Transfer }) {
   const input = useRef<HTMLInputElement>(null), [drag, setDrag] = useState(false), [bad, setBad] = useState('')
   const take = (f?: File) => {
     if (!f) return
@@ -102,7 +120,7 @@ export function BuyerEmail({ t, onClose }: { t: Transfer; onClose: () => void })
       <div className="p-5 text-[0.95rem]">
         <p className="text-soft">From: AHA Registry Services · To: {t.buyer.email}</p>
         <p className="mt-1 font-semibold">{t.seller?.name ?? names(t.sellers)} sold you {t.horse}: your part of the transfer</p>
-        <p className="mt-3">Hello {t.buyer.name.split(' ')[0]}, {t.seller?.name ?? names(t.sellers)} has told AHA they sold you <b>{t.horse}</b> ({t.reg}) on {fmt(t.saleDate)}. To put the horse in your name, check the sale, upload the Bill of Sale and sign.</p>
+        <p className="mt-3">Hello {t.buyer.name.split(' ')[0]}, {t.seller?.name ?? names(t.sellers)} has told AHA they sold you <b>{t.horse}</b> ({t.reg}) on {fmt(t.saleDate)}. To put the horse in your name, check the sale and sign.</p>
         <Link to={`/transfer-offer/${t.id}`} className="btn-solid mt-4"><FileUp size={18} aria-hidden />Open the transfer</Link>
         <p className="mt-4 text-sm text-soft">Not your purchase? Open the link and tell us. Questions: Registry Services, 303.696.4500, option 2.</p>
       </div>
@@ -112,26 +130,28 @@ export function BuyerEmail({ t, onClose }: { t: Transfer; onClose: () => void })
 
 /** The seller's second turn, once the buyer has sent their documents. */
 export function SellerDocsPanel({ t }: { t: Transfer }) {
-  const needs = sellerNeeds(t)
+  const [notarized, setNotarized] = useState(false), lost = t.cert === 'lost'
+  const needs = sellerNeeds(t, notarized)
   const [docs, setDocs] = useState<Record<string, Doc | undefined>>({}), [checked, setChecked] = useState(false), [errs, setErrs] = useState<Errors>({})
   const send = () => {
     const e: Errors = {}
     needs.forEach((n) => { if (n.required && !docs[n.kind]) e[n.kind] = `Upload the ${n.label}.` })
-    if (!checked) e.checked = "Tick the box once you have looked at the buyer's documents."
+    if (!checked) e.checked = "Tick the box once you have checked the buyer's details."
     setErrs(e)
     if (Object.keys(e).length) { requestAnimationFrame(() => document.querySelector<HTMLElement>('[role=alert]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); return }
-    updateTransfer(t.id, { sellerDocs: Object.values(docs).filter((d): d is Doc => !!d), sellerAt: new Date().toISOString(), stage: afterDocs(t) })
-    notify([t.buyer.email, t.buyer.number], { title: `${t.seller?.name ?? names(t.sellers)} sent the certificate for ${t.horse}`, body: 'Both sides are in. The transfer goes on to AHA Registry Services.', link: `/transfer-offer/${t.id}` })
+    updateTransfer(t.id, { sellerDocs: needs.map((n) => docs[n.kind]).filter((d): d is Doc => !!d), sellerAt: new Date().toISOString(), stage: afterDocs(t) })
+    notify([t.buyer.email, t.buyer.number], { title: `${t.seller?.name ?? names(t.sellers)} sent the ${lost ? 'affidavit' : 'certificate'} for ${t.horse}`, body: 'Both sides are in. The transfer goes on to AHA Registry Services.', link: `/transfer-offer/${t.id}` })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   return (
-    <Card title="Your turn: send the certificate" icon={FileUp} className="mb-6 ring-2 ring-brand">
-      <p className="text-soft">{t.buyer.name} checked the sale, signed{t.buyerSig ? ` (${t.buyerSig.replace(/[()]/g, '').replace('typed ', 'typed: ')})` : ''} and sent these on {new Date(t.buyerAt ?? '').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}:</p>
+    <Card title={lost ? 'Your turn: send the affidavit' : 'Your turn: send the certificate'} icon={FileUp} className="mb-6 ring-2 ring-brand">
+      <p className="text-soft">{t.buyer.name} checked the sale and signed{t.buyerSig ? ` (${t.buyerSig.replace(/[()]/g, '').replace('typed ', 'typed: ')})` : ''} on {new Date(t.buyerAt ?? '').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}{t.buyerDocs?.length ? ', and sent these:' : '. No documents attached.'}</p>
       <div className="mt-3"><DocList docs={t.buyerDocs} /></div>
       {(t.buyerAddress || t.buyerPhone) && <p className="mt-3 text-sm text-soft">Buyer’s mailing address: <b className="text-ink">{t.buyerAddress}</b>{t.buyerPhone && <> · phone <b className="text-ink">{t.buyerPhone}</b></>}</p>}
       <div className="mt-5 space-y-5 border-t border-rule pt-5">
+        {lost && <LostCertNote notarized={notarized} onNotarized={(v) => { setNotarized(v); setErrs({}) }} />}
         {needs.map((n) => <FileField key={n.kind} need={n} t={t} doc={docs[n.kind]} error={errs[n.kind]} onDoc={(d) => { setDocs({ ...docs, [n.kind]: d }); setErrs({}) }} />)}
-        <label className="flex cursor-pointer items-start gap-3 font-medium"><input type="checkbox" checked={checked} onChange={(e) => { setChecked(e.target.checked); setErrs({}) }} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />I looked at the buyer’s documents and they match the sale.</label>
+        <label className="flex cursor-pointer items-start gap-3 font-medium"><input type="checkbox" checked={checked} onChange={(e) => { setChecked(e.target.checked); setErrs({}) }} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />I checked the buyer’s details and documents, and they match the sale.</label>
         <Err msg={errs.checked} />
         {t.cert === 'original' && <Note>You still mail the original certificate to AHA afterwards. The scans let the Registry start checking straight away.</Note>}
         <button type="button" onClick={send} className="btn-solid"><Send size={18} aria-hidden />Send to AHA</button>
@@ -162,7 +182,7 @@ export function TransferOfferPage() {
     </div>
   )
   const seller = t.seller.name, at = ORDER.indexOf(t.stage)
-  const statement = `I certify that I bought ${t.horse} (${t.reg}) from ${names(t.sellers)} on ${fmt(t.saleDate)}, that the Bill of Sale I uploaded is true, and that I accept ownership of this horse as recorded by AHA.`
+  const statement = `I certify that I bought ${t.horse} (${t.reg}) from ${names(t.sellers)} on ${fmt(t.saleDate)}, that ${docs.bill ? 'the Bill of Sale I uploaded and ' : ''}the details I have given are true, and that I accept ownership of this horse as recorded by AHA.`
 
   const send = () => {
     const e: Errors = {}
@@ -186,8 +206,8 @@ export function TransferOfferPage() {
 
   const track: [string, string, 'done' | 'now' | 'next'][] = [
     ['Seller started the transfer and paid', `${seller}, ${new Date(t.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, 'done'],
-    ['You check the sale and send the Bill of Sale', t.buyerAt ? `Sent ${new Date(t.buyerAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'Waiting for you', at > 0 ? 'done' : 'now'],
-    ['Seller sends the certificate', t.sellerAt ? `Received ${new Date(t.sellerAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : at === 1 ? `We told ${seller}. You will be notified when it arrives.` : 'After your part', at > 1 ? 'done' : at === 1 ? 'now' : 'next'],
+    ['You check the sale and sign', t.buyerAt ? `Sent ${new Date(t.buyerAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'Waiting for you', at > 0 ? 'done' : 'now'],
+    [t.cert === 'lost' ? 'Seller sends the affidavit' : 'Seller sends the certificate', t.sellerAt ? `Received ${new Date(t.sellerAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : at === 1 ? `We told ${seller}. You will be notified when it arrives.` : 'After your part', at > 1 ? 'done' : at === 1 ? 'now' : 'next'],
     ['AHA Registry review', at === 5 ? 'Approved' : at > 1 ? 'Usually 2 to 3 weeks' : 'Last step', at === 5 ? 'done' : at > 1 ? 'now' : 'next'],
     ['The horse is in your name', at === 5 ? 'The new certificate is mailed to you.' : 'You get the new certificate by mail', at === 5 ? 'done' : 'next'],
   ]
@@ -201,8 +221,8 @@ export function TransferOfferPage() {
       {t.stage === 'declined'
         ? <div className="mt-5"><Note tone="warn">You said: “{t.declinedReason}”. {seller} has been told, and a registration specialist will contact you both.</Note></div>
         : at === 0
-          ? <p className="mt-3 text-lg text-soft">Hello {t.buyer.name}. To put {t.horse} in your name, check the sale, upload the Bill of Sale and sign. Then {seller} sends the certificate and AHA does the rest.</p>
-          : <div className="mt-5"><Note tone="ok">{at === 1 ? `We sent your documents to ${seller} and told them it is their turn. You will get a notification when the certificate arrives.` : at === 5 ? 'AHA recorded you as the owner. Keep this page for your records.' : `${seller} sent the certificate. The transfer is with AHA Registry Services.`}</Note></div>}
+          ? <p className="mt-3 text-lg text-soft">Hello {t.buyer.name}. To put {t.horse} in your name, check the sale and sign. Then {seller} sends the {t.cert === 'lost' ? 'duplicate certificate affidavit' : 'certificate'} and AHA does the rest.</p>
+          : <div className="mt-5"><Note tone="ok">{at === 1 ? `We told ${seller} it is their turn. You will get a notification when the ${t.cert === 'lost' ? 'affidavit' : 'certificate'} arrives.` : at === 5 ? 'AHA recorded you as the owner. Keep this page for your records.' : `${seller} sent the ${t.cert === 'lost' ? 'affidavit' : 'certificate'}. The transfer is with AHA Registry Services.`}</Note></div>}
 
       <section aria-label="Progress" className="mt-6 rounded-2xl border border-rule bg-white p-5">
         <ol>{track.map(([title, text, state], i) => (
@@ -224,7 +244,7 @@ export function TransferOfferPage() {
 
       {at > 0 && t.stage !== 'declined' && (
         <div className="mt-6 grid gap-4 md:grid-cols-2">
-          <Card title="You sent" icon={FileText}><DocList docs={t.buyerDocs} /></Card>
+          <Card title="You sent" icon={FileText}><DocList docs={t.buyerDocs} empty="No documents: your signature was enough." /></Card>
           <Card title="From the seller" icon={FileUp}><DocList docs={t.sellerDocs} empty={`Waiting for ${seller}.`} /></Card>
         </div>
       )}
@@ -245,7 +265,7 @@ export function TransferOfferPage() {
             <label className="block font-semibold">Mailing address<input autoComplete="street-address" value={addr} onChange={(e) => { setAddr(e.target.value); setErrs({}) }} aria-invalid={!!errs.addr} placeholder="Street, city, state, ZIP, country" className={`field mt-1 font-normal ${errs.addr ? '!border-[#b3142b]' : ''}`} /><span className="mt-1 block text-sm font-normal text-soft">The new Certificate of Registration is mailed here.</span><Err msg={errs.addr} /></label>
           </section>
           <section className="space-y-5">
-            <h2 className="text-2xl text-brand-deep">2. Documents</h2>
+            <h2 className="text-2xl text-brand-deep">2. Documents <span className="text-lg text-soft">(optional)</span></h2>
             {BUYER_NEEDS.map((n) => <FileField key={n.kind} need={n} t={t} doc={docs[n.kind]} error={errs[n.kind]} onDoc={(d) => { setDocs({ ...docs, [n.kind]: d }); setErrs({}) }} />)}
           </section>
           <section className="space-y-4">

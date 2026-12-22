@@ -88,7 +88,8 @@ function mailer(env: Record<string, string>): Plugin {
  * Stand-in database for the preview: the app mirrors its shared browser data (transfers, notifications,
  * accounts…) here, so every browser on this dev server sees the same sale and the same notifications.
  *   GET  /api/shared?since=<version>  → 204 if nothing changed, else { version, data }
- *   PUT  /api/shared  { key, value }  → { version }
+ *   PATCH /api/shared { key, list, set, del, order } → { version }: merges changed entries by id, so
+ *         browsers editing different entries never wipe each other; { key, value } replaces a non-JSON value
  * Kept in .preview-shared.json (git-ignored). ponytail: dev/preview only; a real portal has a real database.
  */
 const SHARED_FILE = '.preview-shared.json'
@@ -104,13 +105,31 @@ function sharedStore(): Plugin {
       const since = new URL(req.url ?? '/', 'http://x').searchParams.get('since')
       return since !== null && Number(since) === state.version ? reply(204) : reply(200, state)
     }
-    if (req.method !== 'PUT') return reply(405, { error: 'Use GET or PUT.' })
+    if (req.method !== 'PATCH') return reply(405, { error: 'Use GET or PATCH.' })
     let raw = ''
     for await (const chunk of req) { raw += chunk; if (raw.length > 25e6) return reply(413, { error: 'Too large.' }) }
-    let b: { key?: unknown; value?: unknown }
+    let b: { key?: unknown; value?: unknown; list?: unknown; set?: Record<string, unknown>; del?: unknown; order?: unknown }
     try { b = JSON.parse(raw) } catch { return reply(400, { error: 'Bad JSON.' }) }
-    if (typeof b.key !== 'string' || !/^aha-[a-z-]+$/.test(b.key) || typeof b.value !== 'string') return reply(400, { error: 'Need key and value.' })
-    state.data[b.key] = b.value; state.version++; persist()
+    if (typeof b.key !== 'string' || !/^aha-[a-z-]+$/.test(b.key)) return reply(400, { error: 'Need a key.' })
+    if (typeof b.value === 'string') state.data[b.key] = b.value
+    else if (b.set && typeof b.set === 'object' && Array.isArray(b.del) && Array.isArray(b.order)) {
+      const del = new Set(b.del.map(String)), set = b.set, order = b.order.map(String)
+      let cur: unknown
+      try { cur = JSON.parse(state.data[b.key] ?? (b.list ? '[]' : '{}')) } catch { cur = b.list ? [] : {} }
+      if (b.list) {
+        const old = (Array.isArray(cur) ? cur : []) as { id: string }[], have = new Set(old.map((x) => x.id))
+        // new entries go where the writer put them relative to the rest: before the old ones if first, else after
+        const fresh = order.filter((id) => id in set && !have.has(id)), firstOld = order.findIndex((id) => have.has(id))
+        const head = fresh.filter((id) => firstOld < 0 || order.indexOf(id) < firstOld), tail = fresh.filter((id) => !head.includes(id))
+        const kept = old.filter((x) => !del.has(x.id)).map((x) => (x.id in set ? set[x.id] : x))
+        state.data[b.key] = JSON.stringify([...head.map((id) => set[id]), ...kept, ...tail.map((id) => set[id])])
+      } else {
+        const obj = { ...(cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {}), ...set } as Record<string, unknown>
+        del.forEach((id) => delete obj[id])
+        state.data[b.key] = JSON.stringify(obj)
+      }
+    } else return reply(400, { error: 'Need value, or set, del and order.' })
+    state.version++; persist()
     return reply(200, { version: state.version })
   }
   return {

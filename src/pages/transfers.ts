@@ -13,6 +13,8 @@ export type Transfer = {
   reg: string; horse: string; sellers: string[]
   buyer: { name: string; email: string; number: string }
   saleDate: string; cert: 'original' | 'lost'; rush: boolean; member: boolean
+  /** owners in between who bought the horse but never put it in their name, oldest first (the buyer bought from the last one) */
+  chain?: { name: string; date: string }[]
   lines: [string, number][]; total: number; requestIds: string[]
   stage: Stage; certAt?: string; doneAt?: string
   /** set when the seller started it: the account to tell when the buyer has answered */

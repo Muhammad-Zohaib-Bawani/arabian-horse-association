@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, BadgeCheck, Check, CircleDot, CreditCard, FileText, FileUp, Mail, MailCheck, PartyPopper, Printer, Receipt, Search, ShieldCheck, Signature as SignIcon, Tag, UserRound,
+  ArrowLeft, ArrowLeftRight, ArrowRight, BadgeCheck, Check, CircleDot, CreditCard, FileText, FileUp, Mail, MailCheck, PartyPopper, Plus, Printer, Receipt, Search, ShieldCheck, Signature as SignIcon, Tag, Trash2, UserRound,
 } from 'lucide-react'
 import { useTitle } from '../lib'
 import { Emblem } from '../components/Shell'
@@ -16,9 +16,9 @@ import { Card, Choice, Handoff, PageHead, Pill, usd } from './Account'
 import { allAccounts, sample, useMode } from './accountMode'
 import { Err, fmt, newSig, Note, Signature, SignatureRequests, sigProblem, todayISO, type Errors, type Sig } from './FoalRegistration'
 import { createRequests, emailFor, useRequests } from './signRequests'
-import { addTransfer, FEE, getTransfer, ORDER, pendingFor, registry, updateTransfer, useTransfers, type Transfer } from './transfers'
+import { addTransfer, FEE, getTransfer, ORDER, pendingFor, registry, updateTransfer, useTransfers, type Doc, type Transfer } from './transfers'
 import { notify } from './notifications'
-import { BuyerEmail, DocList, SellerDocsPanel } from './TransferHandoff'
+import { BuyerEmail, DocList, FileField, LostCertNote, lostCertNeeds, SellerDocsPanel, type Need } from './TransferHandoff'
 
 const AHA_ADDRESS = ['Arabian Horse Association, Registry Services', '6030 Greenwood Plaza Blvd, Suite 100', 'Greenwood Village, CO 80111']
 const STEPS = [['role', 'Your part'], ['horse', 'Horse'], ['sale', 'Sale details'], ['sign', 'Sign and pay']] as const
@@ -46,6 +46,9 @@ export function TransferPage() {
   const [saleDate, setSaleDate] = useState(''), [buyer, setBuyer] = useState({ name: '', email: '', number: '' })
   const [cert, setCert] = useState(''), [rush, setRush] = useState(false)
   const [agree, setAgree] = useState(false), [sig, setSig] = useState<Sig>(newSig)
+  // buyer side: did they buy from the recorded owner, or from someone who never put the horse in their name?
+  const [direct, setDirect] = useState<'' | 'yes' | 'no'>(''), [chain, setChain] = useState([{ name: '', date: '' }])
+  const [docs, setDocs] = useState<Record<string, Doc | undefined>>({}), [notarized, setNotarized] = useState(false)
   const head = useRef<HTMLHeadingElement>(null), first = useRef(true)
   useEffect(() => { if (first.current) { first.current = false; return } head.current?.focus({ preventScroll: true }); head.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [step])
 
@@ -57,9 +60,18 @@ export function TransferPage() {
   const sellers = role === 'seller' ? (h?.owners ?? []) : (h?.owners ?? [])
   const buyerName = role === 'seller' ? buyer.name.trim() : sample.name
   const signers = role === 'seller' ? others : (h?.owners ?? [])
-  const rate = member ? 0 : 1
+  const rate = member ? 0 : 1, rateLabel = member ? 'member' : 'non-member'
+  // AHA: every sale since the recorded owner is its own transfer, with its own fee, and each sale that is not
+  // on the back of the certificate needs a Bill of Sale. The recorded owner's sale is on the certificate.
+  const links = role === 'buyer' && direct === 'no' ? chain.map((c) => ({ name: c.name.trim(), date: c.date })) : []
+  const hops = h ? [names(h.owners), ...links.map((c) => c.name || 'next owner'), buyerName] : []
+  const billNeeds: Need[] = links.map((c, i) => ({ kind: `bill-${i}`, label: `Bill of Sale: ${c.name || `owner ${i + 1}`} to ${links[i + 1]?.name || (i + 1 < links.length ? `owner ${i + 2}` : buyerName)}`, hint: `Signed by ${c.name || 'that owner'}, with the date of sale and the horse’s name or registration number.`, required: true }))
+  const docNeeds = role === 'buyer' ? [...billNeeds, ...(cert === 'lost' ? lostCertNeeds(notarized) : [])] : []
+  const draft = h ? ({ horse: h.name, reg: h.reg, sellers: h.owners, buyer: { name: buyerName, email: '', number: '' }, saleDate } as Transfer) : null
   const lines: [string, number][] = h ? [
-    [`Transfer of ownership, ${h.name} (${member ? 'member' : 'non-member'} rate)`, FEE.transfer[rate]],
+    ...(hops.length > 2
+      ? hops.slice(0, -1).map((from, i): [string, number] => [`Transfer ${i + 1} of ${hops.length - 1}: ${from} to ${hops[i + 1]} (${rateLabel} rate)`, FEE.transfer[rate]])
+      : [[`Transfer of ownership, ${h.name} (${rateLabel} rate)`, FEE.transfer[rate]] as [string, number]]),
     ...(cert === 'lost' ? [['Duplicate Certificate of Registration', FEE.duplicate[rate]] as [string, number]] : []),
     ...(rush ? [['Rush service, move to front of line', FEE.rush[rate]] as [string, number]] : []),
   ] : []
@@ -85,7 +97,19 @@ export function TransferPage() {
         if (!/^\S+@\S+\.\S+$/.test(buyer.email.trim())) e.buyerEmail = "Enter the buyer's email, so AHA can send them the new certificate details."
         if (buyer.number && !/^\d{6,8}$/.test(buyer.number.trim())) e.buyerNumber = 'An AHA Owner Number has 6 to 8 digits. Leave it blank if the buyer is new to AHA.'
       }
+      if (role === 'buyer') {
+        if (!direct) e.direct = 'Tell us who sold you the horse.'
+        if (direct === 'no') links.forEach((c, i) => {
+          const prev = i ? links[i - 1].date : `${h?.foaled ?? 1900}-01-01`
+          if (c.name.split(/\s+/).length < 2) e[`chain${i}`] = 'Enter their full name, or the farm or company name.'
+          else if (h?.owners.some((o) => o.toLowerCase() === c.name.toLowerCase()) || c.name.toLowerCase() === buyerName.toLowerCase()) e[`chain${i}`] = 'List only the owners in between, not the recorded owner or you.'
+          else if (!c.date) e[`chain${i}`] = `Enter the date ${c.name} bought the horse.`
+          else if (c.date < prev) e[`chain${i}`] = i ? `${c.name} cannot have bought it before ${links[i - 1].name} did.` : `${h?.name} was foaled in ${h?.foaled}; the sale must be after that.`
+          else if (saleDate && c.date > saleDate) e[`chain${i}`] = `${c.name} must have bought it before you did, on ${fmt(saleDate)}.`
+        })
+      }
       if (!cert) e.cert = 'Tell us where the original certificate is.'
+      docNeeds.forEach((n) => { if (n.required && !docs[n.kind]) e[n.kind] = `Upload the ${n.label}.` })
     }
     if (s === 'sign') {
       if (!agree) e.attest = 'Tick the box to certify the statement.'
@@ -105,18 +129,20 @@ export function TransferPage() {
       foal: h.name, breed: h.breed, foaling: '', dam: h.dam ?? '', sire: h.sire ?? '', method: '', dates: [],
       applicant: sample.name, applicantNumber: sample.number, applicantEmail: sample.email,
       signer: name, email: emailFor(name), role: role === 'buyer' && i === 0 ? 'seller' as const : 'coowner' as const,
-      transfer: { number: '', reg: h.reg, buyer: buyerName, sellers: h.owners, saleDate, sex: h.sex, color: h.color, foaled: h.foaled },
+      transfer: { number: '', reg: h.reg, buyer: links[0]?.name || buyerName, sellers: h.owners, saleDate, sex: h.sex, color: h.color, foaled: h.foaled },
     })))
     const t = addTransfer({
       role: role as 'seller' | 'buyer', reg: h.reg, horse: h.name, sellers: h.owners,
       buyer: role === 'seller' ? { name: buyer.name.trim(), email: buyer.email.trim(), number: buyer.number.trim() } : { name: sample.name, email: sample.email, number: sample.number },
       saleDate, cert: cert as 'original' | 'lost', rush, member, lines, total, requestIds: ids,
-      // the seller names the buyer: the buyer goes first (Bill of Sale), then the seller (certificate)
+      ...(links.length ? { chain: links } : {}),
+      ...(role === 'buyer' && docNeeds.length ? { buyerDocs: docNeeds.map((n) => docs[n.kind]).filter((d): d is Doc => !!d), buyerAt: new Date().toISOString() } : {}),
+      // the seller names the buyer: the buyer goes first (checks and signs), then the seller (certificate or affidavit)
       ...(role === 'seller'
         ? { stage: 'buyer' as const, seller: { number: sample.number, email: sample.email, name: sample.name } }
         : { stage: ids.length ? 'signatures' as const : cert === 'lost' ? 'review' as const : 'certificate' as const }),
     })
-    if (role === 'seller') notify([t.buyer.email, t.buyer.number], { title: `${sample.name} sold you ${h.name}`, body: 'Check the sale and upload the Bill of Sale to put the horse in your name.', link: `/transfer-offer/${t.id}` })
+    if (role === 'seller') notify([t.buyer.email, t.buyer.number], { title: `${sample.name} sold you ${h.name}`, body: 'Check the sale and sign to put the horse in your name.', link: `/transfer-offer/${t.id}` })
     // the requests learn their transfer number once it exists
     const raw = JSON.parse(localStorage.getItem('aha-sign-requests') ?? '{}')
     ids.forEach((rid) => { if (raw[rid]?.transfer) raw[rid].transfer.number = t.number })
@@ -126,7 +152,9 @@ export function TransferPage() {
 
   const statementText = h ? (role === 'seller'
     ? `I certify that I am ${others.length ? 'a recorded owner' : 'the recorded owner'} of ${h.name} (${h.reg}), that I sold this horse to ${buyerName || 'the buyer'} on ${fmt(saleDate) || 'the date given'}, and that I transfer all my ownership in the horse and its registration to the buyer.`
-    : `I certify that I bought ${h.name} (${h.reg}) from ${names(h.owners)} on ${fmt(saleDate) || 'the date given'}, and that the details I have given are true. I accept ownership of this horse as recorded by AHA.`) : ''
+    : links.length
+      ? `I certify that ${h.name} (${h.reg}) was sold by ${names(h.owners)} to ${hops.slice(1, -1).join(', then to ')}, who sold it to me on ${fmt(saleDate) || 'the date given'}; that the Bills of Sale I uploaded are true; and that I accept ownership of this horse as recorded by AHA.`
+      : `I certify that I bought ${h.name} (${h.reg}) from ${names(h.owners)} on ${fmt(saleDate) || 'the date given'}, and that the details I have given are true. I accept ownership of this horse as recorded by AHA.`) : ''
 
   return (
     <>
@@ -152,7 +180,7 @@ export function TransferPage() {
                 <div role="radiogroup" aria-label="Your part in the sale" className="grid gap-4 md:grid-cols-2">
                   <Choice name="role" value="seller" checked={role === 'seller'} onChange={(v) => { setRole(v as 'seller'); setReg(''); setErrs({}) }} className="flex-col !gap-1 p-5">
                     <Tag size={24} className="text-brand" aria-hidden /><span className="mt-2 text-lg font-semibold">I sold a horse</span>
-                    <span className="text-soft">Choose one of your horses and tell us who bought it. The buyer is notified to upload the Bill of Sale, then you upload the certificate.</span>
+                    <span className="text-soft">Choose one of your horses and tell us who bought it. The buyer is notified to check the sale and sign, then you upload the certificate.</span>
                   </Choice>
                   <Choice name="role" value="buyer" checked={role === 'buyer'} onChange={(v) => { setRole(v as 'buyer'); setReg(''); setErrs({}) }} className="flex-col !gap-1 p-5">
                     <ShieldCheck size={24} className="text-brand" aria-hidden /><span className="mt-2 text-lg font-semibold">I bought a horse</span>
@@ -190,7 +218,7 @@ export function TransferPage() {
                     : <Note tone="warn">No registered horse matches “{q.trim()}”. Check the number on the certificate. If the horse has no papers in your name and the seller can't be reached, see <Link to="/registration/broken-chain" className="font-semibold underline">Broken Chain of Ownership</Link>.</Note>
                 })()}
                 {q.trim().length < 3 && <p className="text-sm text-soft">Type at least 3 letters or digits. Try “ZAFIR” or “AHR*670311”.</p>}
-                {h && <label className="flex cursor-pointer items-start gap-3 font-medium"><input type="checkbox" checked={isIt} onChange={(e) => { setIsIt(e.target.checked); setErrs({}) }} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />Yes, {h.name} is the horse I bought from {names(h.owners)}.</label>}
+                {h && <label className="flex cursor-pointer items-start gap-3 font-medium"><input type="checkbox" checked={isIt} onChange={(e) => { setIsIt(e.target.checked); setErrs({}) }} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" />Yes, {h.name} is the horse I bought.</label>}
                 <Err msg={errs.horse || errs.isIt} />
               </>}
 
@@ -220,28 +248,57 @@ export function TransferPage() {
                     </div>
                     <label className="block max-w-sm font-semibold">AHA Owner Number <span className="font-normal text-soft">(optional)</span><input inputMode="numeric" value={buyer.number} onChange={(e) => { setBuyer({ ...buyer, number: e.target.value.replace(/\D/g, '') }); setErrs({}) }} className="field mt-1 font-normal" /><span className="mt-1 block text-sm font-normal text-soft">New to AHA? Leave it blank and AHA creates one for the buyer.</span><Err msg={errs.buyerNumber} /></label>
                   </fieldset>
-                  : <div className="grid gap-4 md:grid-cols-2">
-                    <div className="rounded-2xl border border-rule p-4"><p className="text-sm text-soft">Seller{h.owners.length > 1 ? 's' : ''} (recorded owner{h.owners.length > 1 ? 's' : ''})</p><p className="font-semibold">{names(h.owners)}</p><p className="mt-1 text-sm text-soft">Will get an email to sign</p></div>
+                  : <>
+                    <fieldset>
+                      <legend className="font-semibold">Who sold you the horse?</legend>
+                      <div role="radiogroup" className="mt-2 grid gap-3 md:grid-cols-2">
+                        <Choice name="direct" value="yes" checked={direct === 'yes'} onChange={() => { setDirect('yes'); setErrs({}) }}><span className="pr-6"><b className="block">The recorded owner{h.owners.length > 1 ? 's' : ''}</b><span className="text-sm text-soft">{names(h.owners)}. They get an email to sign.</span></span></Choice>
+                        <Choice name="direct" value="no" checked={direct === 'no'} onChange={() => { setDirect('no'); setErrs({}) }}><span className="pr-6"><b className="block">Someone else</b><span className="text-sm text-soft">Someone who bought it from {names(h.owners)} but never put it in their name.</span></span></Choice>
+                      </div>
+                      <Err msg={errs.direct} />
+                    </fieldset>
+                    {direct === 'no' && <fieldset className="space-y-4 rounded-2xl border border-rule p-5">
+                      <legend className="px-1 text-lg font-semibold">Owners in between</legend>
+                      <p className="text-sm text-soft">List everyone who owned {h.name} after {names(h.owners)}, oldest first. AHA records each sale as its own transfer, with its own fee, and each sale that is not on the certificate needs a Bill of Sale. {names(h.owners)} still signs for the first sale.</p>
+                      {chain.map((c, i) => (
+                        <div key={i} className="space-y-1">
+                          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-end">
+                            <label className="block font-semibold">{i + 1}. Bought it from {i ? (chain[i - 1].name.trim() || `owner ${i}`) : names(h.owners)}<input value={c.name} placeholder="Full name, farm or company" onChange={(e) => { setChain(chain.map((x, j) => (j === i ? { ...x, name: e.target.value } : x))); setErrs({}) }} aria-invalid={!!errs[`chain${i}`]} className={`field mt-1 font-normal ${errs[`chain${i}`] ? '!border-[#b3142b]' : ''}`} /></label>
+                            <label className="block font-semibold">Date they bought it<input type="date" max={todayISO()} min={`${h.foaled}-01-01`} value={c.date} onChange={(e) => { setChain(chain.map((x, j) => (j === i ? { ...x, date: e.target.value } : x))); setErrs({}) }} className="field mt-1 font-normal" /></label>
+                            {chain.length > 1 && <button type="button" onClick={() => { setChain(chain.filter((_, j) => j !== i)); setDocs({}); setErrs({}) }} aria-label={`Remove owner ${i + 1}`} className="btn-line !min-h-12 !px-4"><Trash2 size={17} aria-hidden /></button>}
+                          </div>
+                          <Err msg={errs[`chain${i}`]} />
+                        </div>
+                      ))}
+                      {chain.length < 4 && <button type="button" onClick={() => setChain([...chain, { name: '', date: '' }])} className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"><Plus size={17} aria-hidden />Add another owner</button>}
+                      <p className="text-sm text-soft">You bought it from <b className="text-ink">{links[links.length - 1]?.name || 'the last owner listed'}</b> on the date of sale above. That is {links.length + 1} transfers, {usd(FEE.transfer[rate])} each.</p>
+                    </fieldset>}
                     <div className="rounded-2xl border border-rule p-4"><p className="text-sm text-soft">Buyer (you)</p><p className="font-semibold">{sample.name}</p><p className="mt-1 text-sm text-soft">Owner Number {sample.number}</p></div>
-                  </div>}
+                  </>}
                 <fieldset>
                   <legend className="font-semibold">Where is the original Certificate of Registration?</legend>
                   <div role="radiogroup" className="mt-2 grid gap-3 md:grid-cols-2">
                     <Choice name="cert" value="original" checked={cert === 'original'} onChange={(v) => { setCert(v); setErrs({}) }}><span className="pr-6"><b className="block">I have it{role === 'buyer' ? ' (the seller gave it to me)' : ''}</b><span className="text-sm text-soft">Mail it to AHA after paying. We show the address.</span></span></Choice>
-                    <Choice name="cert" value="lost" checked={cert === 'lost'} onChange={(v) => { setCert(v); setErrs({}) }}><span className="pr-6"><b className="block">It is lost</b><span className="text-sm text-soft">Add a duplicate certificate, {usd(FEE.duplicate[rate])}. Your signature serves as the affidavit.</span></span></Choice>
+                    <Choice name="cert" value="lost" checked={cert === 'lost'} onChange={(v) => { setCert(v); setErrs({}) }}><span className="pr-6"><b className="block">It is lost</b><span className="text-sm text-soft">Add a duplicate certificate, {usd(FEE.duplicate[rate])}. The recorded owner signs AHA’s Duplicate Certificate Request and Affidavit, notarized or with a copy of their driver’s license.</span></span></Choice>
                   </div>
                   <Err msg={errs.cert} />
                 </fieldset>
+                {cert === 'lost' && role === 'seller' && <Note>After the buyer’s turn, you upload the signed affidavit{others.length ? ', signed by every recorded owner,' : ''} and, unless it is notarized, a photo of your driver’s license.</Note>}
+                {draft && docNeeds.length > 0 && <fieldset className="space-y-5 rounded-2xl border border-rule p-5">
+                  <legend className="px-1 text-lg font-semibold">Documents</legend>
+                  {cert === 'lost' && <LostCertNote notarized={notarized} onNotarized={(v) => { setNotarized(v); setErrs({}) }} />}
+                  {docNeeds.map((n) => <FileField key={n.kind} need={n} t={draft} doc={docs[n.kind]} error={errs[n.kind]} onDoc={(d) => { setDocs({ ...docs, [n.kind]: d }); setErrs({}) }} />)}
+                </fieldset>}
                 <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" checked={rush} onChange={(e) => setRush(e.target.checked)} className="mt-1 size-5 shrink-0 accent-[var(--brand)]" /><span><b>Rush service, {usd(FEE.rush[rate])}</b><br /><span className="text-sm text-soft">Move this transfer to the front of the line once AHA has everything.</span></span></label>
               </>}
 
               {id === 'sign' && h && <>
                 <dl className="grid gap-x-6 gap-y-3 rounded-2xl border border-rule bg-white p-5 sm:grid-cols-2">
-                  {[['Horse', `${h.name}, ${h.reg}`], ['Described as', `${h.color} ${h.sex.toLowerCase()}, foaled ${h.foaled}`], ['Seller', names(sellers)], ['Buyer', buyerName], ['Date of sale', fmt(saleDate)], ['Certificate', cert === 'lost' ? 'Lost: duplicate requested' : 'Original, to be mailed to AHA']].map(([k, v]) => (
+                  {[['Horse', `${h.name}, ${h.reg}`], ['Described as', `${h.color} ${h.sex.toLowerCase()}, foaled ${h.foaled}`], ['Seller', links.length ? `${links[links.length - 1].name} (recorded owner: ${names(sellers)})` : names(sellers)], ['Buyer', buyerName], ['Date of sale', fmt(saleDate)], ['Certificate', cert === 'lost' ? 'Lost: duplicate requested' : 'Original, to be mailed to AHA'], ...(links.length ? [['Owners in between', links.map((c) => `${c.name}, bought ${fmt(c.date)}`).join('; ')], ['Documents', `${Object.values(docs).filter(Boolean).length} uploaded`]] : [])].map(([k, v]) => (
                     <div key={k}><dt className="text-sm text-soft">{k}</dt><dd className="font-semibold">{v}</dd></div>
                   ))}
                 </dl>
-                {role === 'seller' && <Note>After you pay, we notify <b>{buyerName}</b> by email and in their AHA account. They check the sale, upload the <b>Bill of Sale</b> and sign. Then it is your turn: you upload the <b>Certificate of Registration</b>{cert === 'lost' ? ' (lost here, so just a check)' : ', front and back'}.</Note>}
+                {role === 'seller' && <Note>After you pay, we notify <b>{buyerName}</b> by email and in their AHA account. They check the sale and sign; a Bill of Sale is optional, because your signed {cert === 'lost' ? 'affidavit' : 'certificate'} records the sale. Then it is your turn: you upload {cert === 'lost' ? <>the <b>Duplicate Certificate Request and Affidavit</b></> : <>the <b>Certificate of Registration</b>, front and back</>}.</Note>}
                 {signers.length > 0 && <Note>After you pay, we email {signers.length > 1 ? <>each owner a link to sign: <b>{names(signers)}</b></> : <><b>{signers[0]}</b> a link to sign</>}. The transfer is recorded once every owner has signed.</Note>}
                 <Signature agree={agree} onAgree={(v) => { setAgree(v); setErrs({}) }} sig={sig} onSig={(v) => { setSig(v); setErrs({}) }} errs={errs} text={statementText} />
               </>}
@@ -284,7 +341,7 @@ function TransferView({ t, fresh }: { t: Transfer; fresh: boolean }) {
   const signed = reqs.filter((r) => r.status === 'signed').length, declined = reqs.some((r) => r.status === 'declined')
   const at = t.stage === 'declined' ? 0 : ORDER.indexOf(t.stage), hand = !!t.seller
   const S = (i: number): 'done' | 'now' | 'next' => (at > i ? 'done' : at === i ? 'now' : 'next')
-  const counter = t.role === 'seller' ? `to ${t.buyer.name}` : `from ${names(t.sellers)}`
+  const counter = t.role === 'seller' ? `to ${t.buyer.name}` : t.chain?.length ? `from ${t.chain[t.chain.length - 1].name}` : `from ${names(t.sellers)}`
   const head = useRef<HTMLHeadingElement>(null), [mail, setMail] = useState(false)
   useTitle(`Transfer ${t.number}`)
   useEffect(() => { head.current?.focus({ preventScroll: true }) }, [])
@@ -298,15 +355,15 @@ function TransferView({ t, fresh }: { t: Transfer; fresh: boolean }) {
     { title: 'Submitted and paid', text: `${new Date(t.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${usd(t.total)}`, state: 'done' },
     ...(hand ? [
       { title: "Buyer's documents", state: t.stage === 'declined' ? 'now' as const : S(0),
-        text: t.stage === 'declined' ? <>{t.buyer.name} said the sale is not right: “{t.declinedReason}”. A registration specialist will contact you.</> : at > 0 ? `${t.buyer.name} sent the Bill of Sale and signed, ${day(t.buyerAt)}.` : `We notified ${t.buyer.name} (${t.buyer.email}) to check the sale, upload the Bill of Sale and sign.`,
+        text: t.stage === 'declined' ? <>{t.buyer.name} said the sale is not right: “{t.declinedReason}”. A registration specialist will contact you.</> : at > 0 ? `${t.buyer.name} checked the sale and signed${t.buyerDocs?.length ? ', with documents' : ''}, ${day(t.buyerAt)}.` : `We notified ${t.buyer.name} (${t.buyer.email}) to check the sale and sign.`,
         action: at === 0 && t.stage !== 'declined' ? <button type="button" onClick={() => setMail(!mail)} aria-expanded={mail} className="btn-line !min-h-10 !px-4 text-sm"><Mail size={16} aria-hidden />{mail ? 'Hide' : 'Preview:'} the buyer's email</button> : undefined },
       { title: 'Your documents', state: t.stage === 'declined' ? 'next' as const : S(1),
-        text: at > 1 ? `You sent ${t.cert === 'original' ? 'the certificate scans' : 'your check'}, ${day(t.sellerAt)}.` : at === 1 ? `Your turn: upload the Certificate of Registration${t.cert === 'original' ? ', front and back' : ''}.` : 'After the buyer, you upload the certificate.' },
+        text: at > 1 ? `You sent ${t.cert === 'original' ? 'the certificate scans' : 'the affidavit'}, ${day(t.sellerAt)}.` : at === 1 ? (t.cert === 'original' ? 'Your turn: upload the Certificate of Registration, front and back.' : 'Your turn: upload the signed Duplicate Certificate Request and Affidavit.') : `After the buyer, you upload the ${t.cert === 'original' ? 'certificate' : 'affidavit'}.` },
     ] : []),
     ...(t.requestIds.length || !hand ? [{ title: 'Owner signatures', state: !t.requestIds.length || at > 2 ? 'done' as const : at === 2 ? 'now' as const : 'next' as const,
       text: !t.requestIds.length ? 'Not needed: you are the only recorded owner and you signed.' : declined ? 'An owner declined. A registration specialist will contact you.' : `${signed} of ${reqs.length} signed${at > 2 ? '' : '. We emailed each owner a signing link.'}` }] : []),
     { title: t.cert === 'lost' ? 'Duplicate certificate' : 'Original certificate received', state: at > 3 || (t.cert === 'lost' && at >= 3) ? 'done' : S(3),
-      text: t.cert === 'lost' ? 'A duplicate is issued with the transfer. There is nothing to mail.' : at > 3 ? `Received ${day(t.certAt)}.` : <>Mail the original certificate, signed on the back by the seller, to:<br /><b>{AHA_ADDRESS.join(', ')}</b></>,
+      text: t.cert === 'lost' ? 'AHA issues a duplicate from the signed affidavit, with the transfer. There is nothing to mail.' : at > 3 ? `Received ${day(t.certAt)}.` : <>Mail the original certificate, signed on the back by the seller, to:<br /><b>{AHA_ADDRESS.join(', ')}</b></>,
       action: at === 3 && t.cert === 'original' ? <button type="button" onClick={() => updateTransfer(t.id, { stage: 'review', certAt: new Date().toISOString() })} className="btn-line !min-h-10 !px-4 text-sm"><MailCheck size={16} aria-hidden />Preview: AHA receives it</button> : undefined },
     { title: 'Registry review', state: S(4), text: at > 4 ? 'Checked by Registry Services.' : `Registry Services checks the papers${t.rush ? ' (rush: front of the line)' : ''}. Usually 2 to 3 weeks.`,
       action: at === 4 ? <button type="button" onClick={approve} className="btn-line !min-h-10 !px-4 text-sm"><BadgeCheck size={16} aria-hidden />Preview: approve transfer</button> : undefined },
@@ -353,12 +410,13 @@ function TransferView({ t, fresh }: { t: Transfer; fresh: boolean }) {
         <aside className="space-y-4">
           <Card title="Details" icon={FileText}>
             <dl className="grid gap-2 text-[0.95rem]">
-              {[['Horse', t.horse], ['Registration', t.reg], ['Seller', names(t.sellers)], ['Buyer', t.buyer.name], ['Date of sale', fmt(t.saleDate)], ['Certificate', t.cert === 'lost' ? 'Duplicate' : 'Original']].map(([k, v]) => <div key={k} className="flex justify-between gap-4 border-b border-rule pb-2 last:border-0"><dt className="text-soft">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>)}
+              {[['Horse', t.horse], ['Registration', t.reg], ['Seller', names(t.sellers)], ['Buyer', t.buyer.name], ['Date of sale', fmt(t.saleDate)], ...(t.chain?.length ? [['Owners in between', t.chain.map((c) => c.name).join(', ')]] : []), ['Certificate', t.cert === 'lost' ? 'Duplicate' : 'Original']].map(([k, v]) => <div key={k} className="flex justify-between gap-4 border-b border-rule pb-2 last:border-0"><dt className="text-soft">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>)}
             </dl>
           </Card>
+          {!hand && !!t.buyerDocs?.length && <Card title="Your documents" icon={FileUp}><DocList docs={t.buyerDocs} /></Card>}
           {hand && <Card title="Documents" icon={FileUp}>
             <p className="text-sm font-semibold text-soft">From the buyer</p>
-            <div className="mt-2"><DocList docs={t.buyerDocs} empty="Nothing yet." /></div>
+            <div className="mt-2"><DocList docs={t.buyerDocs} empty={at > 0 ? 'None: their signature was enough.' : 'Nothing yet.'} /></div>
             <p className="mt-4 text-sm font-semibold text-soft">From you</p>
             <div className="mt-2"><DocList docs={t.sellerDocs} empty={at === 1 ? 'Your turn: upload above.' : 'Nothing yet.'} /></div>
           </Card>}
@@ -382,13 +440,13 @@ function TransferView({ t, fresh }: { t: Transfer; fresh: boolean }) {
 }
 
 function StagePill({ t }: { t: Transfer }) {
-  const l = { buyer: 'Waiting for the buyer', seller: 'Your turn: certificate', signatures: 'Waiting for signatures', certificate: 'Waiting for certificate', review: 'In Registry review', done: 'Completed', declined: 'Buyer said not right' }[t.stage]
+  const l = { buyer: 'Waiting for the buyer', seller: t.cert === 'lost' ? 'Your turn: affidavit' : 'Your turn: certificate', signatures: 'Waiting for signatures', certificate: 'Waiting for certificate', review: 'In Registry review', done: 'Completed', declined: 'Buyer said not right' }[t.stage]
   return t.stage === 'seller' ? <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 text-sm font-semibold text-white"><FileUp size={14} aria-hidden />{l}</span> : <Pill ok={t.stage === 'done'}>{l}</Pill>
 }
 
 /** Where a sale stands, seen by the buyer. */
 function BuyerPill({ t }: { t: Transfer }) {
-  const l = { buyer: 'Your turn: Bill of Sale', seller: 'Waiting for the seller', signatures: 'Waiting for signatures', certificate: 'Waiting for certificate', review: 'In Registry review', done: 'In your name', declined: 'You said not right' }[t.stage]
+  const l = { buyer: 'Your turn: check and sign', seller: 'Waiting for the seller', signatures: 'Waiting for signatures', certificate: 'Waiting for certificate', review: 'In Registry review', done: 'In your name', declined: 'You said not right' }[t.stage]
   return <Pill ok={t.stage === 'done'}>{l}</Pill>
 }
 
