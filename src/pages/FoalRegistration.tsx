@@ -10,6 +10,7 @@ import { useTitle } from '../lib'
 import { sample, useMode } from './accountMode'
 import { createRequests, emailFor, getRequest, ROLE_LABEL, statement, updateRequest, useRequests, type SignRequest, type SignRole } from './signRequests'
 import { emblem } from '../data/logo'
+import { advanceTransfer } from './transfers'
 
 /* ---------- sample registry data ---------- */
 
@@ -727,13 +728,13 @@ const STATUS: Record<SignRequest['status'], [string, string, typeof Clock]> = {
 /** After payment: each email request, its status, and the email itself. */
 export function SignatureRequests({ ids }: { ids: string[] }) {
   const list = useRequests(ids), [open, setOpen] = useState<SignRequest | null>(null), [copied, setCopied] = useState('')
-  const waiting = list.filter((r) => r.status === 'sent').length
-  const after = 'applications are reviewed once every signature is in'
+  const waiting = list.filter((r) => r.status === 'sent').length, sale = !!list[0]?.transfer
+  const after = sale ? 'the transfer moves on to the AHA Registry once every signature is in' : 'applications are reviewed once every signature is in'
   const copy = (id: string) => { navigator.clipboard?.writeText(signLink(id)); setCopied(id); setTimeout(() => setCopied(''), 1600) }
   return (
     <section aria-labelledby="sig-req" className="mt-8">
       <h2 id="sig-req" className="text-2xl text-brand-deep">Signature requests</h2>
-      <p className="mt-1 text-soft">{waiting ? `We emailed ${list.length === 1 ? 'the other owner' : `${list.length} owners`} to sign. Still waiting on ${waiting === 1 ? 'one signature' : `${waiting} signatures`}; ${after}.` : list.some((r) => r.status === 'declined') ? 'Every owner has answered. A declined request needs a registration specialist to follow up.' : `Every requested signature is in. Your application moves on to AHA registration staff.`}</p>
+      <p className="mt-1 text-soft">{waiting ? `We emailed ${list.length === 1 ? 'the other owner' : `${list.length} owners`} to sign. Still waiting on ${waiting === 1 ? 'one signature' : `${waiting} signatures`}; ${after}.` : list.some((r) => r.status === 'declined') ? 'Every owner has answered. A declined request needs a registration specialist to follow up.' : `Every requested signature is in. Your ${sale ? 'transfer' : 'application'} moves on to AHA registration staff.`}</p>
       <ul className="mt-4 space-y-3">
         {list.map((r) => {
           const [label, tone, I] = STATUS[r.status]
@@ -776,8 +777,10 @@ function EmailPreview({ r, onClose }: { r: SignRequest; onClose: () => void }) {
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [onClose])
-  const role = r.role === 'sire' ? `owned the sire, ${r.sire},` : `owned the dam, ${r.dam},`
-  const rows: [string, string][] = [['Foal', `${r.foal}, ${r.breed}`], ['Foaled', fmt(r.foaling)], ['Dam', r.dam], ['Sire', r.sire], ['Breeding', `${r.method}, ${r.dates.map(fmt).join(', ')}`], ['You sign as', ROLE_LABEL[r.role]]]
+  const role = r.role === 'sire' ? `owned the sire, ${r.sire},` : `owned the dam, ${r.dam},`, t = r.transfer
+  const rows: [string, string][] = t
+    ? [['Horse', `${r.foal}, ${r.breed}`], ['Registration', t.reg], ['Described as', `${t.color} ${t.sex.toLowerCase()}, foaled ${t.foaled}`], ['Sire × dam', `${r.sire || 'Unknown'} × ${r.dam || 'Unknown'}`], ['Date of sale', fmt(t.saleDate)], ['Buyer', t.buyer], ['You sign as', ROLE_LABEL[r.role]]]
+    : [['Foal', `${r.foal}, ${r.breed}`], ['Foaled', fmt(r.foaling)], ['Dam', r.dam], ['Sire', r.sire], ['Breeding', `${r.method}, ${r.dates.map(fmt).join(', ')}`], ['You sign as', ROLE_LABEL[r.role]]]
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[70] grid place-items-center bg-ink/50 p-4" onClick={onClose}>
       <motion.div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Email to ${r.signer}`} initial={{ y: 16, scale: 0.98 }} animate={{ y: 0, scale: 1 }} exit={{ y: 16, scale: 0.98 }}
@@ -789,7 +792,7 @@ function EmailPreview({ r, onClose }: { r: SignRequest; onClose: () => void }) {
         <dl className="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1 border-b border-rule px-5 py-3 text-sm">
           <dt className="text-soft">From</dt><dd>AHA Registration &lt;registration@arabianhorses.org&gt;</dd>
           <dt className="text-soft">To</dt><dd>{r.signer} &lt;{r.email}&gt;</dd>
-          <dt className="text-soft">Subject</dt><dd className="font-semibold">Your signature is needed: foal registration for {r.foal}</dd>
+          <dt className="text-soft">Subject</dt><dd className="font-semibold">Your signature is needed: {t ? `transfer of ${r.foal}` : `foal registration for ${r.foal}`}</dd>
           <dt className="text-soft">Sent</dt><dd>{when(r.sentAt)}</dd>
         </dl>
         <div className="overflow-y-auto bg-mist p-4 sm:p-6">
@@ -800,7 +803,9 @@ function EmailPreview({ r, onClose }: { r: SignRequest; onClose: () => void }) {
             </header>
             <div className="space-y-4 px-6 py-6 text-[0.98rem]">
               <p>Hello {r.signer},</p>
-              <p><b>{r.applicant}</b> (AHA account {r.applicantNumber}) has applied to register the foal <b>{r.foal}</b>. AHA records show you {role} so your signature is needed before the application can be reviewed.</p>
+              {t
+                ? <p><b>{r.applicant}</b> (AHA account {r.applicantNumber}) has asked AHA to transfer <b>{r.foal}</b> to <b>{t.buyer}</b>. AHA records list you as {r.role === 'coowner' ? 'a co-owner' : 'the recorded owner'} of this horse, so your signature is needed before the transfer can be recorded.</p>
+                : <p><b>{r.applicant}</b> (AHA account {r.applicantNumber}) has applied to register the foal <b>{r.foal}</b>. AHA records show you {role} so your signature is needed before the application can be reviewed.</p>}
               <table className="w-full text-sm"><tbody>
                 {rows.map(([k, v]) => (
                   <tr key={k} className="border-b border-rule last:border-0"><th scope="row" className="w-28 py-2 pr-3 text-left font-normal text-soft">{k}</th><td className="py-2">{v}</td></tr>
@@ -827,6 +832,7 @@ export function SignRequestPage() {
   const { id = '' } = useParams()
   const [r] = useRequests([id]), [loaded] = useState(() => !!getRequest(id))
   useTitle(r ? `Sign for ${r.foal}` : 'Signature request')
+  const t = r?.transfer
   const [agree, setAgree] = useState(false), [sig, setSig] = useState<Sig>(newSig), [errs, setErrs] = useState<Errors>({})
   const [declining, setDeclining] = useState(false), [reason, setReason] = useState('')
   const head = useRef<HTMLHeadingElement>(null)
@@ -847,6 +853,7 @@ export function SignRequestPage() {
     setErrs(e)
     if (Object.keys(e).length) return
     updateRequest(r.id, { status: 'signed', doneAt: new Date().toISOString(), how: sigLabel(sig) })
+    if (r.transfer) advanceTransfer(r.transfer.number)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const decline = () => {
@@ -860,20 +867,21 @@ export function SignRequestPage() {
     <div className="wrap max-w-3xl py-10 md:py-14">
       <p className="text-sm font-semibold uppercase tracking-[0.14em] text-brand">Signature request</p>
       <h1 ref={head} tabIndex={-1} className="mt-1 text-[clamp(1.9rem,1.5rem+1.4vw,2.6rem)] leading-tight text-brand-deep outline-none">
-        {r.status === 'signed' ? 'Thank you, your signature is in' : r.status === 'declined' ? 'You declined this request' : `Sign for the foal ${r.foal}`}
+        {r.status === 'signed' ? 'Thank you, your signature is in' : r.status === 'declined' ? 'You declined this request' : t ? `Sign for the sale of ${r.foal}` : `Sign for the foal ${r.foal}`}
       </h1>
       {done
         ? <div className="mt-5"><Note tone={r.status === 'signed' ? 'ok' : 'warn'}>
           {r.status === 'signed'
-            ? <p>You signed on {when(r.doneAt)}, {r.how}. {r.applicant} can see that you signed, and the application moves on to AHA registration staff. You can close this page.</p>
+            ? <p>You signed on {when(r.doneAt)}, {r.how}. {r.applicant} can see that you signed, and the {t ? 'transfer' : 'application'} moves on to AHA registration staff. You can close this page.</p>
             : <p>You declined on {when(r.doneAt)}: “{r.reason?.replace(/[.!?]+$/, '')}”. {r.applicant} has been told, and a registration specialist will follow up.</p>}
         </Note></div>
-        : <p className="mt-3 text-lg text-soft">Hello {r.signer}. {r.applicant} has applied to register this foal, and AHA records list you as the <b className="text-ink">{ROLE_LABEL[r.role].toLowerCase()}</b>. Please check the details, then sign.</p>}
+        : <p className="mt-3 text-lg text-soft">Hello {r.signer}. {t ? `${r.applicant} has asked AHA to transfer this horse to ${t.buyer}` : `${r.applicant} has applied to register this foal`}, and AHA records list you as the <b className="text-ink">{ROLE_LABEL[r.role].toLowerCase()}</b>. Please check the details, then sign.</p>}
 
       <section aria-label="Application details" className="mt-6 rounded-2xl border border-rule bg-white p-5">
         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-          {(
-            [['Foal name requested', r.foal], ['Breed', r.breed], ['Foaling date', fmt(r.foaling)], ['Applicant', `${r.applicant} (account ${r.applicantNumber})`], ['Dam', r.dam], ['Sire', r.sire], ['Breeding method', r.method], ['Service dates', r.dates.map(fmt).join(', ')]]).map(([k, v]) => (
+          {(t
+            ? [['Horse', r.foal], ['Registration', t.reg], ['Breed', r.breed], ['Described as', `${t.color} ${t.sex.toLowerCase()}, foaled ${t.foaled}`], ['Sire', r.sire || 'Unknown'], ['Dam', r.dam || 'Unknown'], ['Date of sale', fmt(t.saleDate)], ['Buyer', t.buyer], ['Recorded owners', t.sellers.join(' and ')], ['Requested by', `${r.applicant} (account ${r.applicantNumber})`]]
+            : [['Foal name requested', r.foal], ['Breed', r.breed], ['Foaling date', fmt(r.foaling)], ['Applicant', `${r.applicant} (account ${r.applicantNumber})`], ['Dam', r.dam], ['Sire', r.sire], ['Breeding method', r.method], ['Service dates', r.dates.map(fmt).join(', ')]]).map(([k, v]) => (
             <div key={k}><dt className="text-sm text-soft">{k}</dt><dd className="font-semibold">{v}</dd></div>
           ))}
         </dl>
@@ -882,7 +890,7 @@ export function SignRequestPage() {
       {!done && (declining
         ? <section className="mt-6 space-y-3">
           <h2 className="text-2xl text-brand-deep">Why can't you sign?</h2>
-          <label className="block font-semibold">What is wrong<textarea rows={4} value={reason} onChange={(e) => { setReason(e.target.value); setErrs({}) }} placeholder="For example: I did not own the mare on that date, or the service dates are wrong." aria-invalid={!!errs.reason} className={`field mt-1 font-normal ${errs.reason ? '!border-[#b3142b]' : ''}`} /></label>
+          <label className="block font-semibold">What is wrong<textarea rows={4} value={reason} onChange={(e) => { setReason(e.target.value); setErrs({}) }} placeholder={t ? 'For example: I did not sell this horse, or the date of sale is wrong.' : 'For example: I did not own the mare on that date, or the service dates are wrong.'} aria-invalid={!!errs.reason} className={`field mt-1 font-normal ${errs.reason ? '!border-[#b3142b]' : ''}`} /></label>
           <Err msg={errs.reason} />
           <div className="flex flex-wrap gap-3"><button type="button" onClick={decline} className="btn-solid">Decline request</button><button type="button" onClick={() => { setDeclining(false); setErrs({}) }} className="btn-line">Back to signing</button></div>
         </section>

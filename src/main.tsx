@@ -12,6 +12,8 @@ import ContentPage from './pages/ContentPage'
 import { AccountLayout, AccountOverview, EventMembershipPage, MembershipPage, MembershipSuccessPage, OfficialsPage, ProgramsPage, ShowsPage, StatementPage, UpdateAccountPage } from './pages/Account'
 import { FoalRegistrationPage, SignRequestPage } from './pages/FoalRegistration'
 import { DataSourcePage, DataSourceSearchPage, DataSourceSuccessPage, HorseRecordPage } from './pages/DataSource'
+import { TransferDetailPage, TransferPage, TransfersPage } from './pages/Transfer'
+import { TransferOfferPage } from './pages/TransferHandoff'
 import { CreateAccountPage, PasswordHelpPage, SetPasswordPage, SignInPage } from './pages/Auth'
 import { CalendarPage, ClubsPage, ContactPage, DocumentsPage, SearchPage, StaffPage } from './pages/Tools'
 
@@ -54,6 +56,9 @@ function App() {
             <Route path="datasource/success" element={<DataSourceSuccessPage />} />
             <Route path="datasource/search" element={<DataSourceSearchPage />} />
             <Route path="datasource/horse/:reg" element={<HorseRecordPage />} />
+            <Route path="transfer" element={<TransferPage />} />
+            <Route path="transfers" element={<TransfersPage />} />
+            <Route path="transfers/:id" element={<TransferDetailPage />} />
             <Route path="shows" element={<ShowsPage />} />
             <Route path="event-membership" element={<EventMembershipPage />} />
             <Route path="programs" element={<ProgramsPage />} />
@@ -61,6 +66,7 @@ function App() {
             <Route path="officials" element={<OfficialsPage />} />
           </Route>
           <Route path="/sign/:id" element={<SignRequestPage />} />
+          <Route path="/transfer-offer/:id" element={<TransferOfferPage />} />
           <Route path="/clubs/:region" element={<ClubsPage />} />
           <Route path="*" element={tools.has(pathname.replace(/\/+$/, '')) ? <Navigate replace to={pathname.replace(/\/+$/, '')} /> : <Content />} />
         </Routes>

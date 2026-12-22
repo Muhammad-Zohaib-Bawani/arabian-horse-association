@@ -1,4 +1,4 @@
-// Sample registry used by DataSource search. Every horse and owner here is made up.
+// Sample registry used by DataSource search and transfers. Every horse and owner here is made up.
 export type RegHorse = {
   name: string; reg: string; sex: 'Mare' | 'Stallion' | 'Gelding'; color: string; foaled: number
   breed: 'Purebred Arabian' | 'Half-Arabian' | 'Quarter Horse'; sire?: string; dam?: string

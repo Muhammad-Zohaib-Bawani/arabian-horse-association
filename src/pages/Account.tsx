@@ -6,7 +6,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowRight, BadgeCheck, Ban, CalendarClock, Check, ChevronRight, CircleDollarSign, Database, ExternalLink, FileText, Gavel, Home, IdCard, Info, Lock,
-  CreditCard, LogOut, Mail, MapPin, Medal, PartyPopper, PawPrint, Pencil, Phone, Printer, Receipt, Search, ShieldCheck, Sparkles, Trophy, UserRound, Users,
+  ArrowLeftRight, CreditCard, LogOut, Mail, MapPin, Medal, PartyPopper, PawPrint, Pencil, Phone, Printer, Receipt, Search, ShieldCheck, Sparkles, Trophy, UserRound, Users,
 } from 'lucide-react'
 import { OLD, useTitle } from '../lib'
 import { Emblem } from '../components/Shell'
@@ -91,7 +91,7 @@ function YesNo({ legend, value, onChange, name }: { legend: string; value: boole
 
 const MENU: [string, string, typeof Home][] = [
   ['/account', 'Overview', Home], ['/account/membership', 'Membership', IdCard], ['/account/statement', 'Statement', Receipt],
-  ['/account/update', 'Account details', UserRound], ['/account/datasource', 'DataSource', Database], ['/account/shows', 'Shows & rides', Trophy],
+  ['/account/update', 'Account details', UserRound], ['/account/datasource', 'DataSource', Database], ['/account/transfers', 'Transfers', ArrowLeftRight], ['/account/shows', 'Shows & rides', Trophy],
   ['/account/event-membership', 'Single event', CalendarClock], ['/account/programs', 'Programs', Medal], ['/account/officials', 'Officials directory', Gavel],
 ]
 
@@ -162,7 +162,7 @@ const WANT: [string, typeof Home, 'member' | 'adult' | null, string][] = [
   ['Enter AHA National Shows online', Trophy, 'member', SECURE.home], ['Sign up for a committee', Users, 'adult', SECURE.home],
   ['View sweepstakes', Sparkles, 'member', SECURE.home], ['Advertise', FileText, 'member', SECURE.home],
   ['Judges and stewards directory', Gavel, null, '/account/officials'], ['Manage my prize money programs', CircleDollarSign, 'member', SECURE.home],
-  ['Enroll an unborn foal', PawPrint, null, '/account/foal-registration'], ['View member benefits', BadgeCheck, 'member', '/membership/member-benefits'],
+  ['Enroll an unborn foal', PawPrint, null, '/account/foal-registration'], ['Transfer ownership of a horse', ArrowLeftRight, null, '/account/transfer'], ['View member benefits', BadgeCheck, 'member', '/membership/member-benefits'],
   ['Enroll in AHA member programs', Medal, null, '/account/programs'], ['Enroll or renew AHA horse programs', PawPrint, null, '/account/programs#horse'],
   ['Horse and rider points and competition records', Trophy, 'member', SECURE.home], ['Sweepstakes nominated progeny performance reports', FileText, 'member', SECURE.home],
   ['Nominated sire breeding reports', FileText, 'member', SECURE.home], ['AHA recognized competition results', Medal, 'member', SECURE.home],
@@ -221,6 +221,10 @@ export function AccountOverview() {
               <Link to="/account/datasource/search" className="btn-solid mt-4"><Search size={17} aria-hidden />Open DataSource</Link></>
             : <><p>Search and view pedigrees, progeny and show results of US Purebred and Half-Arabian horses. Subscriptions run for a day, a month or a year{member ? ', and your membership gives you a discount' : ''}.</p>
               <Link to="/account/datasource" className="btn-solid mt-4">Choose a subscription<ArrowRight size={17} aria-hidden /></Link></>}
+        </Card>
+        <Card title="Horse transfers" icon={ArrowLeftRight}>
+          <p>Sold or bought a horse? Transfer the ownership online: pick the horse, add the other party, sign and pay. Other owners sign from an email link.</p>
+          <div className="mt-4 flex flex-wrap gap-3"><Link to="/account/transfer" className="btn-solid">Transfer a horse<ArrowRight size={17} aria-hidden /></Link><Link to="/account/transfers" className="btn-line">My transfers</Link></div>
         </Card>
         <Card title="Shows, rides and events" icon={Trophy}>
           <ul className="divide-y divide-rule">

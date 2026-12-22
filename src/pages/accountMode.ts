@@ -19,6 +19,9 @@ const find = (number: string) => (number === DEMO.number ? DEMO : stored()[numbe
 const PASSWORDS = 'aha-preview-passwords'
 const passwords = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(PASSWORDS) ?? '{}') } catch { return {} } }
 
+/** Every account in this preview: the sample one and those made on "Create an account". */
+export const allAccounts = (): Account[] => [DEMO, ...Object.values(stored())]
+
 /** The account with this number and email address, if both match. */
 export function findAccount(number: string, email: string) {
   const acc = find(number.trim())

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ArrowRight, ArrowUp, ChevronDown, ExternalLink, Menu, Search, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, Bell, ChevronDown, ExternalLink, Menu, Search, X } from 'lucide-react'
 import { emblem, wordmark } from '../data/logo'
 import { authRoute, nav, resources } from '../lib'
 import { openPalette, sectionImg } from '../ui'
 import { signedIn, storedMembership, storedMode } from '../pages/accountMode'
+import { markAllRead, markRead, useNotices } from '../pages/notifications'
 
 export const Emblem = ({ className = '' }: { className?: string }) => (
   <svg viewBox={emblem.vb} className={className} aria-hidden="true"><path fill="currentColor" fillRule="evenodd" d={emblem.d} /></svg>
@@ -73,6 +74,7 @@ export function Header() {
           </ul>
         </nav>
         <button type="button" aria-label="Search the site" title="Search (Ctrl K)" onClick={openPalette} className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10"><Search size={20} /></button>
+        {me && <Notices me={me} />}
         {me
           ? <Link to="/account" title="My account" className="hidden items-center gap-2.5 whitespace-nowrap rounded-full py-1 pl-1 pr-3 font-medium hover:bg-white/10 md:flex">
               <span className="grid size-9 place-items-center rounded-full bg-white/15 font-display text-sm" aria-hidden>{initials}</span>
@@ -176,3 +178,40 @@ export function Footer() {
   )
 }
 
+/** The bell: notifications for the signed-in account, such as a sale waiting for your documents. */
+function Notices({ me }: { me: { number: string; email: string } }) {
+  const list = useNotices(me), unread = list.filter((n) => !n.read).length, nav = useNavigate()
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), { pathname } = useLocation()
+  useEffect(() => setOpen(false), [pathname])
+  useEffect(() => {
+    if (!open) return
+    const off = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', off); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const ago = (iso: string) => { const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-label={`Notifications${unread ? `, ${unread} new` : ''}`} aria-expanded={open} onClick={() => setOpen(!open)} className="relative grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10">
+        <Bell size={20} />
+        {unread > 0 && <span className="absolute right-1.5 top-1.5 grid min-w-5 place-items-center rounded-full bg-[#e0475f] px-1 text-[0.7rem] font-bold leading-5 text-white" aria-hidden>{unread}</span>}
+      </button>
+      {open && (
+        <div className="off-dark absolute right-0 top-full z-50 mt-2 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-white text-ink shadow-2xl shadow-brand-deep/25">
+          <div className="flex items-center justify-between border-b border-rule px-4 py-3">
+            <p className="font-semibold">Notifications</p>
+            {unread > 0 && <button type="button" onClick={() => markAllRead([me.number, me.email.toLowerCase()])} className="text-sm font-semibold text-brand hover:underline">Mark all as read</button>}
+          </div>
+          {list.length
+            ? <ul className="max-h-[60vh] divide-y divide-rule overflow-auto">{list.map((n) => (
+              <li key={n.id}><button type="button" onClick={() => { markRead(n.id); setOpen(false); nav(n.link) }} className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-mist ${n.read ? '' : 'bg-brand-tint/60'}`}>
+                <span className={`mt-2 size-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : 'bg-brand'}`} aria-hidden />
+                <span className="min-w-0"><b className="block text-[0.95rem] leading-snug">{n.title}</b><span className="block text-sm text-soft">{n.body}</span><span className="mt-0.5 block text-xs text-soft">{ago(n.at)}</span></span>
+              </button></li>))}</ul>
+            : <p className="px-4 py-6 text-center text-soft">Nothing new. We let you know here when a sale or a signature needs you.</p>}
+        </div>
+      )}
+    </div>
+  )
+}
