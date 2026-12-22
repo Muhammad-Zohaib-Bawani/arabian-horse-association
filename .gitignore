@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# shared preview data written by the dev server (transfers, notifications, accounts)
+.preview-shared.json

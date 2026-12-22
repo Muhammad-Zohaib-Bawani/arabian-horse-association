@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFile } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -84,8 +84,44 @@ function mailer(env: Record<string, string>): Plugin {
   }
 }
 
+/**
+ * Stand-in database for the preview: the app mirrors its shared browser data (transfers, notifications,
+ * accounts…) here, so every browser on this dev server sees the same sale and the same notifications.
+ *   GET  /api/shared?since=<version>  → 204 if nothing changed, else { version, data }
+ *   PUT  /api/shared  { key, value }  → { version }
+ * Kept in .preview-shared.json (git-ignored). ponytail: dev/preview only; a real portal has a real database.
+ */
+const SHARED_FILE = '.preview-shared.json'
+function sharedStore(): Plugin {
+  const file = new URL(SHARED_FILE, import.meta.url)
+  let state: { version: number; data: Record<string, string> } = { version: 0, data: {} }
+  try { state = JSON.parse(readFileSync(file, 'utf8')) } catch { /* first run */ }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const persist = () => { clearTimeout(timer); timer = setTimeout(() => writeFile(file, JSON.stringify(state), () => {}), 300) }
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
+    const reply = (status: number, body?: object) => { res.statusCode = status; if (!body) return res.end(); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)) }
+    if (req.method === 'GET') {
+      const since = new URL(req.url ?? '/', 'http://x').searchParams.get('since')
+      return since !== null && Number(since) === state.version ? reply(204) : reply(200, state)
+    }
+    if (req.method !== 'PUT') return reply(405, { error: 'Use GET or PUT.' })
+    let raw = ''
+    for await (const chunk of req) { raw += chunk; if (raw.length > 25e6) return reply(413, { error: 'Too large.' }) }
+    let b: { key?: unknown; value?: unknown }
+    try { b = JSON.parse(raw) } catch { return reply(400, { error: 'Bad JSON.' }) }
+    if (typeof b.key !== 'string' || !/^aha-[a-z-]+$/.test(b.key) || typeof b.value !== 'string') return reply(400, { error: 'Need key and value.' })
+    state.data[b.key] = b.value; state.version++; persist()
+    return reply(200, { version: state.version })
+  }
+  return {
+    name: 'aha-shared-store',
+    configureServer: (s) => { s.middlewares.use('/api/shared', handle) },
+    configurePreviewServer: (s) => { s.middlewares.use('/api/shared', handle) },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
   // '' prefix: read BREVO_* / RESEND_* too; only VITE_* ever reach the browser bundle, so the key stays server-side
-  plugins: [react(), tailwindcss(), mailer(loadEnv(mode, process.cwd(), ''))],
-  server: { port: 5199, strictPort: true, watch: { ignored: ['**/public/files/**'] } },
+  plugins: [react(), tailwindcss(), mailer(loadEnv(mode, process.cwd(), '')), sharedStore()],
+  server: { port: 5199, strictPort: true, watch: { ignored: ['**/public/files/**', `**/${SHARED_FILE}`] } },
 }))
